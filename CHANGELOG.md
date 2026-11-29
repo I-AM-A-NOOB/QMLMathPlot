@@ -6,6 +6,9 @@
 - Data curves now upload **world-space** stroke vertices and expand them in
   `world_path.vert`; panning/zooming no longer rebuilds their geometry on the CPU. The data
   curve still uses the same line width, joins, colour and MSAA as the other path curves.
+- Dense data polylines now emit round joins only at endpoints and corners sharper than
+  10°; collinear samples are covered by the segment quads. A 100k-point curve drops from
+  1.2M to 0.6M stroke vertices and its measured grab fell from ~39 ms to ~17 ms.
 - Adaptive (`CurvePlotter`) paths use the same world pipeline. Their path operations are
   cached per expression/camera/viewport and are no longer regenerated for colour/width
   changes; the existing screen-space path pipeline remains for compute curves.

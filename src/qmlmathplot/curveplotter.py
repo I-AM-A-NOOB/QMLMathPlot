@@ -639,18 +639,25 @@ def stroke_vertices(operations: list[tuple[Any, ...]], view: PlotView,
     return bytes(data), len(data) // 32
 
 
-def world_stroke_vertices(operations: list[tuple[Any, ...]]) -> tuple[bytes, int]:
+def world_stroke_vertices(operations: list[tuple[Any, ...]], *,
+                          sparse_joins: bool = False) -> tuple[bytes, int]:
     """World path operations -> camera-independent stroke vertices for ``world_path.vert``.
 
     The vertex layout is (world a.xy, world b.xy, side, atEnd, local.xy), 32 bytes. A segment
     carries two distinct endpoints; a join carries the same centre twice and a nonzero local
     corner, which the vertex shader expands by the current line width and path.frag clips to
-    a disc. Colour and width come from the per-curve uniform block, so a data curve's geometry
-    does not change when the camera moves.
+    a disc. Colour and width come from the per-curve uniform block, so the geometry does not
+    change when the camera moves.
+
+    ``sparse_joins`` is for dense data polylines: round joins are emitted at the endpoints and
+    at genuine corners, but not at every nearly-collinear sample. The segment quads already
+    overlap there; this halves the vertex count of a sampled curve without changing its look.
     """
+    import math
     import struct
 
     data = bytearray()
+    max_turn = math.radians(10.0)
 
     def vertex(a: tuple[float, float], b: tuple[float, float],
                side: float, at_end: float, local: tuple[float, float]) -> None:
@@ -667,18 +674,46 @@ def world_stroke_vertices(operations: list[tuple[Any, ...]]) -> tuple[bytes, int
                              (1.0, 0.0), (-1.0, 1.0), (1.0, 1.0)):
             vertex(start, end, side, at_end, (0.0, 0.0))
 
-    current: tuple[float, float] | None = None
+    def turn_is_sharp(previous: tuple[float, float],
+                      current: tuple[float, float],
+                      following: tuple[float, float]) -> bool:
+        ax, ay = current[0] - previous[0], current[1] - previous[1]
+        bx, by = following[0] - current[0], following[1] - current[1]
+        alen = math.hypot(ax, ay)
+        blen = math.hypot(bx, by)
+        if alen < 1e-12 or blen < 1e-12:
+            return True
+        cosine = max(-1.0, min(1.0, (ax * bx + ay * by) / (alen * blen)))
+        return math.acos(cosine) > max_turn
+
+    def flush(points: list[tuple[float, float]]) -> None:
+        if not points:
+            return
+        if len(points) == 1:
+            disc(points[0])
+            return
+        for index in range(len(points) - 1):
+            segment(points[index], points[index + 1])
+        if not sparse_joins:
+            for point in points:
+                disc(point)
+            return
+        disc(points[0])
+        disc(points[-1])
+        for index in range(1, len(points) - 1):
+            if turn_is_sharp(points[index - 1], points[index], points[index + 1]):
+                disc(points[index])
+
+    points: list[tuple[float, float]] = []
     for operation in operations:
         kind = operation[0]
         if kind == "MOVE_TO":
-            current = (float(operation[1]), float(operation[2]))
-            disc(current)
+            flush(points)
+            points = [(float(operation[1]), float(operation[2]))]
         elif kind == "LINE_TO":
-            point = (float(operation[1]), float(operation[2]))
-            if current is not None:
-                segment(current, point)
-            disc(point)
-            current = point
+            points.append((float(operation[1]), float(operation[2])))
         elif kind == "END":
-            current = None
+            flush(points)
+            points = []
+    flush(points)
     return bytes(data), len(data) // 32

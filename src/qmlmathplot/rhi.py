@@ -600,7 +600,7 @@ class CurveRhiItem(QQuickRhiItem):
         points = curve.points
         if points is None:
             return b"", 0
-        vertices, count = world_stroke_vertices(points_operations(points))
+        vertices, count = world_stroke_vertices(points_operations(points), sparse_joins=True)
         self._cache_put(key, vertices, count)
         return vertices, count
 

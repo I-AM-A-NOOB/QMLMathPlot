@@ -25,7 +25,7 @@ Everything is drawn through the single `CurveRhiItem` in one pass:
 | `intervals` | compute shader (`shaders/interval_path.comp`): one sequential invocation walks the screen columns and emits the GeoGebra interval path into a storage buffer; `path.vert/path.frag` draws it |
 | `implicit` | fragment shader (`shaders/implicit.frag`): per-pixel signed distance with domain/pole guards and a marching cell |
 | `adaptive` | `curveplotter` produces a world-space path on the CPU (cached per expression/camera/viewport, not per style); `world_path.vert` expands it to screen quads with the shared line width/colour |
-| `data` | world-space polyline; `world_path.vert` expands it to screen quads from a per-curve uniform, so pan/zoom reuses the uploaded geometry |
+| `data` | world-space polyline; `world_path.vert` expands it to screen quads from a per-curve uniform, so pan/zoom reuses the uploaded geometry. Dense data polylines keep round joins only at endpoints and sharp corners |
 
 The compute and CPU-path producers share the stroke pipeline (vertex layout, width,
 round joins, MSAA), so their visual weight is the same even though the geometry source
