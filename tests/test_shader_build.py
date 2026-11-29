@@ -12,6 +12,7 @@ from qmlmathplot.shaderbuild import render, shader_source
 SHADERS = (
     "fullscreen.vert",
     "path.vert",
+    "world_path.vert",
     "path.frag",
     "path_state.glsl",
     "interval_path.comp",

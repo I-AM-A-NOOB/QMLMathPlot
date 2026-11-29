@@ -216,3 +216,25 @@ def test_the_cpu_vertex_capture_has_a_byte_budget(app: QGuiApplication) -> None:
     finally:
         item.deleteLater()
 
+def test_a_data_curve_uses_camera_independent_world_vertices(app: QGuiApplication) -> None:
+    import math
+
+    plot = Plot()
+    xs = [-6.0 + 12.0 * i / 299 for i in range(300)]
+    ys = [math.sin(x) for x in xs]
+    plot.add_points(xs, ys, color="#1f77b4", line_width=3.0)
+    view, root, item, image = _render(app, plot)
+    try:
+        assert _count(image, BLUE) > 1000
+        assert item is not None
+        cached_before = len(item._cpu_cache)
+        assert cached_before == 1, "the data curve's world geometry should be cached once"
+
+        plot.camera.xlim = (-3.0, 3.0)
+        plot.camera.ylim = (-1.5, 1.5)
+        image = _grab(app, root)
+        assert _count(image, BLUE) > 500
+        assert len(item._cpu_cache) == cached_before, "a camera change must not rebuild data geometry"
+    finally:
+        view.close()
+

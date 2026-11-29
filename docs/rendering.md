@@ -25,11 +25,13 @@ Everything is drawn through the single `CurveRhiItem` in one pass:
 | `intervals` | compute shader (`shaders/interval_path.comp`): one sequential invocation walks the screen columns and emits the GeoGebra interval path into a storage buffer; `path.vert/path.frag` draws it |
 | `implicit` | fragment shader (`shaders/implicit.frag`): per-pixel signed distance with domain/pole guards and a marching cell |
 | `adaptive` | `curveplotter` produces a world-space path on the CPU; `stroke_vertices` expands it to screen quads; the shared path pipeline strokes it |
-| `data` | point polyline through the same stroke pipeline |
+| `data` | world-space polyline; `world_path.vert` expands it to screen quads from a per-curve uniform, so pan/zoom reuses the uploaded geometry |
 
 The compute and CPU-path producers share the stroke pipeline (vertex layout, width,
 round joins, MSAA), so their visual weight is the same even though the geometry source
-differs.
+differs. Data curves upload camera-independent world vertices; the vertex shader applies the
+camera and expands the stroke, so a pan or zoom changes only the uniform buffer.
+
 
 `Plot.sampleCount` sets the RHI target's MSAA level (default 4; 8/2/1 are accepted). The
 multisample colour/depth buffers are the largest per-view RHI allocation, so a host that

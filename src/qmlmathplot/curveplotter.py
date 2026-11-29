@@ -25,7 +25,8 @@ from typing import Any, Callable
 
 from .program import compile_function
 
-__all__ = ["Gap", "PathRecorder", "FunctionCurve", "PlotView", "plot_curve"]
+__all__ = ["Gap", "PathRecorder", "FunctionCurve", "PlotView", "plot_curve",
+           "stroke_vertices", "world_stroke_vertices"]
 
 MAX_PIXEL_DISTANCE = 10.0
 MAX_ANGLE = math.radians(10.0)
@@ -629,6 +630,51 @@ def stroke_vertices(operations: list[tuple[Any, ...]], view: PlotView,
             disc(current)
         elif kind == "LINE_TO":
             point = screen((operation[1], operation[2]))
+            if current is not None:
+                segment(current, point)
+            disc(point)
+            current = point
+        elif kind == "END":
+            current = None
+    return bytes(data), len(data) // 32
+
+
+def world_stroke_vertices(operations: list[tuple[Any, ...]]) -> tuple[bytes, int]:
+    """World path operations -> camera-independent stroke vertices for ``world_path.vert``.
+
+    The vertex layout is (world a.xy, world b.xy, side, atEnd, local.xy), 32 bytes. A segment
+    carries two distinct endpoints; a join carries the same centre twice and a nonzero local
+    corner, which the vertex shader expands by the current line width and path.frag clips to
+    a disc. Colour and width come from the per-curve uniform block, so a data curve's geometry
+    does not change when the camera moves.
+    """
+    import struct
+
+    data = bytearray()
+
+    def vertex(a: tuple[float, float], b: tuple[float, float],
+               side: float, at_end: float, local: tuple[float, float]) -> None:
+        data.extend(struct.pack("<2f2fff2f", a[0], a[1], b[0], b[1], side, at_end,
+                                local[0], local[1]))
+
+    def disc(point: tuple[float, float]) -> None:
+        for local in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0),
+                      (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
+            vertex(point, point, 0.0, 0.0, local)
+
+    def segment(start: tuple[float, float], end: tuple[float, float]) -> None:
+        for side, at_end in ((1.0, 0.0), (-1.0, 0.0), (-1.0, 1.0),
+                             (1.0, 0.0), (-1.0, 1.0), (1.0, 1.0)):
+            vertex(start, end, side, at_end, (0.0, 0.0))
+
+    current: tuple[float, float] | None = None
+    for operation in operations:
+        kind = operation[0]
+        if kind == "MOVE_TO":
+            current = (float(operation[1]), float(operation[2]))
+            disc(current)
+        elif kind == "LINE_TO":
+            point = (float(operation[1]), float(operation[2]))
             if current is not None:
                 segment(current, point)
             disc(point)

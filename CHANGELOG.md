@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Data curves now upload **world-space** stroke vertices and expand them in
+  `world_path.vert`; panning/zooming no longer rebuilds their geometry on the CPU. The data
+  curve still uses the same line width, joins, colour and MSAA as the other path curves.
+
 ## 0.7.2 — 2026-11-18
 
 ### Fixed
