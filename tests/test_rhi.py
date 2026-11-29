@@ -238,3 +238,27 @@ def test_a_data_curve_uses_camera_independent_world_vertices(app: QGuiApplicatio
     finally:
         view.close()
 
+def test_adaptive_curve_caches_path_separately_from_style(app: QGuiApplication) -> None:
+    plot = Plot()
+    curve = plot.add_curve("floor(x)", color="#1f77b4", line_width=3.0)
+    view, root, item, image = _render(app, plot)
+    try:
+        assert item is not None
+        assert _count(image, BLUE) > 500
+        path_entries = len(item._path_cache)
+        vertex_entries = len(item._cpu_cache)
+
+        curve.lineWidth = 2.0
+        curve.color = "#d62728"
+        image = _grab(app, root)
+        assert _count(image, RED) > 500
+        assert len(item._path_cache) == path_entries, "style must not re-run CurvePlotter"
+        assert len(item._cpu_cache) == vertex_entries, "style must not rebuild world geometry"
+
+        plot.camera.xlim = (-3.0, 3.0)
+        plot.camera.ylim = (-1.5, 1.5)
+        _grab(app, root)
+        assert len(item._path_cache) > path_entries, "a camera change regenerates the path"
+    finally:
+        view.close()
+

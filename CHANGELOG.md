@@ -6,6 +6,9 @@
 - Data curves now upload **world-space** stroke vertices and expand them in
   `world_path.vert`; panning/zooming no longer rebuilds their geometry on the CPU. The data
   curve still uses the same line width, joins, colour and MSAA as the other path curves.
+- Adaptive (`CurvePlotter`) paths use the same world pipeline. Their path operations are
+  cached per expression/camera/viewport and are no longer regenerated for colour/width
+  changes; the existing screen-space path pipeline remains for compute curves.
 
 ## 0.7.2 — 2026-11-18
 

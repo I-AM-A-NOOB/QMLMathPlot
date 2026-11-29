@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtQuick import QQuickRhiItem, QQuickRhiItemRenderer
 
 from .curve import points_operations
-from .curveplotter import PlotView, plot_curve, stroke_vertices, world_stroke_vertices
+from .curveplotter import PlotView, plot_curve, world_stroke_vertices
 from .qsb import bake
 from .shaderbuild import render, shader_source
 
@@ -49,7 +49,6 @@ _UNIFORM_SIZE = 128
 _ESTIMATED_PIPELINE_BYTES = 2 * 1024 * 1024
 _MAX_PIPELINE_CACHE_BYTES = 16 * 1024 * 1024
 _MAX_PATH_BUFFER_BYTES = 24 * 1024 * 1024
-_MAX_CPU_BUFFER_BYTES = 24 * 1024 * 1024
 _MAX_WORLD_BUFFER_BYTES = 32 * 1024 * 1024
 _MAX_CPU_CACHE_BYTES = 32 * 1024 * 1024
 
@@ -88,7 +87,6 @@ class _Renderer(QQuickRhiItemRenderer):
         self._path_buffers: dict[str, QRhiBuffer] = {}
         self._path_buffer_sizes: dict[str, int] = {}
         self._path_fragment = None
-        self._cpu_buffers: dict[int, tuple[QRhiBuffer, int, bytes]] = {}
         self._world_buffers: dict[int, tuple[QRhiBuffer, int, bytes]] = {}
         self._curves: list[tuple] = []
         self._camera = QVector4D(0.0, 0.0, 1.0, 1.0)
@@ -147,18 +145,6 @@ class _Renderer(QQuickRhiItemRenderer):
             else:
                 return
 
-    def _trim_cpu_buffers(self, active: set[int]) -> None:
-        total = sum(len(entry[2]) for entry in self._cpu_buffers.values())
-        while total > _MAX_CPU_BUFFER_BYTES:
-            for row in list(self._cpu_buffers):
-                if row in active:
-                    continue
-                self._destroy(self._cpu_buffers.pop(row)[0])
-                total = sum(len(entry[2]) for entry in self._cpu_buffers.values())
-                break
-            else:
-                return
-
     def _trim_world_buffers(self, active: set[int]) -> None:
         total = sum(len(entry[2]) for entry in self._world_buffers.values())
         while total > _MAX_WORLD_BUFFER_BYTES:
@@ -174,8 +160,7 @@ class _Renderer(QQuickRhiItemRenderer):
     def _prune(self, curves: list[tuple]) -> None:
         active_pipes = {spec[0].toString() for spec in curves if spec[3] is None}
         active_paths = {spec[4].toString() for spec in curves if spec[3] == "compute"}
-        active_cpu = {row for row, spec in enumerate(curves) if spec[3] == "cpu"}
-        active_world = {row for row, spec in enumerate(curves) if spec[3] == "data"}
+        active_world = {row for row, spec in enumerate(curves) if spec[3] == "world"}
         for key in list(self._pipelines):
             if key[0] not in active_pipes:
                 self._destroy(self._pipelines.pop(key))
@@ -185,9 +170,6 @@ class _Renderer(QQuickRhiItemRenderer):
                 self._path_buffer_sizes.pop(key, None)
                 self._destroy(self._path_compute_srbs.pop(key, None))
                 self._destroy(self._path_compute_pipelines.pop(key, None))
-        for row in list(self._cpu_buffers):
-            if row not in active_cpu:
-                self._destroy(self._cpu_buffers.pop(row)[0])
         for row in list(self._world_buffers):
             if row not in active_world:
                 self._destroy(self._world_buffers.pop(row)[0])
@@ -195,7 +177,6 @@ class _Renderer(QQuickRhiItemRenderer):
             if row >= len(curves):
                 del self._last_uniforms[row]
         self._trim_path_buffers(active_paths)
-        self._trim_cpu_buffers(active_cpu)
         self._trim_world_buffers(active_world)
         if not curves:
             self._clear_graphics_pipelines()
@@ -394,27 +375,6 @@ class _Renderer(QQuickRhiItemRenderer):
         self._trim_path_buffers({s[4].toString() for s in self._curves if s[3] == "compute"})
         return buf, pipe, self._path_compute_srbs[key], cols
 
-    def _cpu_buffer(self, row: int, spec) -> tuple[QRhiBuffer | None, int]:
-        vertices = spec[5][0] if len(spec) > 5 and spec[5] else b""
-        count = spec[5][1] if len(spec) > 5 and spec[5] else 0
-        if count <= 0 or not vertices:
-            return None, 0
-        old = self._cpu_buffers.get(row)
-        if old is not None and old[0] and old[2] == vertices:
-            return old[0], old[1]
-        if old is not None:
-            self._destroy(old[0])
-        used = self._pending
-        if used is None:
-            return None, 0
-        buf = self.rhi().newBuffer(QRhiBuffer.Static, QRhiBuffer.VertexBuffer, len(vertices))
-        if not buf.create():
-            return None, 0
-        used.uploadStaticBuffer(buf, vertices)
-        self._cpu_buffers[row] = (buf, count, vertices)
-        self._trim_cpu_buffers({i for i, s in enumerate(self._curves) if s[3] in ("cpu", "data")})
-        return buf, count
-
     def _world_buffer(self, row: int, spec) -> tuple[QRhiBuffer | None, int]:
         vertices = spec[5][0] if len(spec) > 5 and spec[5] else b""
         count = spec[5][1] if len(spec) > 5 and spec[5] else 0
@@ -433,7 +393,7 @@ class _Renderer(QQuickRhiItemRenderer):
             return None, 0
         used.uploadStaticBuffer(buf, vertices)
         self._world_buffers[row] = (buf, count, vertices)
-        self._trim_world_buffers({i for i, s in enumerate(self._curves) if s[3] == "data"})
+        self._trim_world_buffers({i for i, s in enumerate(self._curves) if s[3] == "world"})
         return buf, count
 
     def synchronize(self, item: "CurveRhiItem") -> None:
@@ -468,7 +428,6 @@ class _Renderer(QQuickRhiItemRenderer):
         self._uniforms_for(len(self._curves))
         shader_draws = []
         path_draws = []
-        cpu_draws = []
         world_draws = []
         dirty: list[tuple[int, bytes]] = []
         for row, spec in enumerate(self._curves):
@@ -481,38 +440,30 @@ class _Renderer(QQuickRhiItemRenderer):
                 pipe = self._pipeline(spec, self._srb)
                 if pipe is not None:
                     shader_draws.append((pipe, offset))
-            elif spec[3] == "cpu":
-                cpu_draws.append((row, spec))
-            elif spec[3] == "data":
+            elif spec[3] == "world":
                 world_draws.append((row, spec, offset))
             else:                          # "compute"
                 buf, compute, csrb, cols = self._path_resources(spec)
                 path_draws.append((buf, compute, csrb, offset, cols))
-        if not shader_draws and not path_draws and not cpu_draws and not world_draws:
+        if not shader_draws and not path_draws and not world_draws:
             cb.beginPass(self.renderTarget(), QColor(0, 0, 0, 0),
                          QRhiDepthStencilClearValue(1.0, 0))
             cb.endPass()
             return
 
-        if path_draws or cpu_draws:
+        if path_draws:
             self._ensure_path_pipeline()
         if world_draws:
             self._ensure_world_path_pipeline()
 
         used = None
-        if dirty or cpu_draws or world_draws:
+        if dirty or world_draws:
             used = self.rhi().nextResourceUpdateBatch()
             if used is None:
                 return
             for offset, data in dirty:
                 used.updateDynamicBuffer(self._ubuf, offset, data)
             self._pending = used
-            cpu_draws = [
-                (row, buf, count)
-                for row, spec in cpu_draws
-                for buf, count in [self._cpu_buffer(row, spec)]
-                if buf is not None and count > 0
-            ]
             world_draws = [
                 (offset, buf, count)
                 for _row, spec, offset in world_draws
@@ -542,15 +493,12 @@ class _Renderer(QQuickRhiItemRenderer):
                 cb.setGraphicsPipeline(pipe)
                 cb.setShaderResources(self._srb, 1, (0, offset))
                 cb.draw(3)
-            if path_draws or cpu_draws:
+            if path_draws:
                 cb.setGraphicsPipeline(self._path_vertex_pipeline)
                 cb.setShaderResources(None)
                 for buf, _compute, _csrb, _offset, cols in path_draws:
                     cb.setVertexInput(0, [(buf, 0)])
                     cb.draw(cols * 18, 1, 0, 0)
-                for _row, buf, count in cpu_draws:
-                    cb.setVertexInput(0, [(buf, 0)])
-                    cb.draw(count, 1, 0, 0)
             if world_draws:
                 cb.setGraphicsPipeline(self._world_path_pipeline)
                 for offset, buf, count in world_draws:
@@ -583,6 +531,7 @@ class CurveRhiItem(QQuickRhiItem):
         self._pending = None
         self._cpu_cache: dict[tuple, tuple[bytes, int]] = {}
         self._cpu_cache_bytes = 0
+        self._path_cache: dict[tuple, list[tuple]] = {}
         self.setAlphaBlending(True)
         self.setSampleCount(4)
         self.widthChanged.connect(self._refresh)
@@ -613,11 +562,15 @@ class CurveRhiItem(QQuickRhiItem):
         self._refresh()
         self.curvesChanged.emit()
 
-    def _cpu_vertices(self, curve, camera: QVector4D, width: float, height: float):
-        color = curve.color
-        key = (id(curve), curve.mathSource, float(curve.lineWidth),
-               color.redF(), color.greenF(), color.blueF(), color.alphaF(),
-               camera.x(), camera.y(), camera.z(), camera.w(), width, height)
+    def _adaptive_vertices(self, curve, camera: QVector4D, width: float, height: float):
+        """World-path geometry for an adaptive CurvePlotter curve.
+
+        Path operations depend on the view (the plotter's pixel/angle criteria), so they
+        are cached per expression+camera+viewport, separately from style. The world stroke
+        vertices are camera-independent for those operations; colour/width stay uniforms.
+        """
+        key = (id(curve), curve.mathSource, camera.x(), camera.y(), camera.z(), camera.w(),
+               int(width), int(height))
         cached = self._cpu_cache.get(key)
         if cached is not None:
             return cached
@@ -628,10 +581,13 @@ class CurveRhiItem(QQuickRhiItem):
         view = PlotView(cx - width * 0.5 * sx, cx + width * 0.5 * sx,
                         cy - height * 0.5 * sy, cy + height * 0.5 * sy,
                         int(width), int(height))
-        operations = plot_curve(curve.mathSource, view, view.xmin, view.xmax)
-        vertices, count = stroke_vertices(
-            operations, view, (width, height), curve.lineWidth,
-            (color.redF(), color.greenF(), color.blueF(), color.alphaF()))
+        operations = self._path_cache.get(key)
+        if operations is None:
+            operations = plot_curve(curve.mathSource, view, view.xmin, view.xmax)
+            self._path_cache[key] = operations
+            if len(self._path_cache) > 64:
+                self._path_cache.pop(next(iter(self._path_cache)))
+        vertices, count = world_stroke_vertices(operations)
         self._cache_put(key, vertices, count)
         return vertices, count
 
@@ -665,6 +621,11 @@ class CurveRhiItem(QQuickRhiItem):
                 vertices, count = self._cpu_cache.pop(key)
                 self._cpu_cache_bytes -= len(vertices)
 
+    def _prune_path_cache(self, active: set[int]) -> None:
+        for key in list(self._path_cache):
+            if key[0] not in active:
+                self._path_cache.pop(key)
+
     def _refresh(self) -> None:
         """Snapshot the model on the GUI thread; the renderer must not touch it."""
         self._snapshot = []
@@ -673,6 +634,7 @@ class CurveRhiItem(QQuickRhiItem):
         if model is not None:
             active_ids = {id(model.at(row)) for row in range(model.rowCount())}
         self._prune_cpu_cache(active_ids)
+        self._prune_path_cache(active_ids)
         camera = self._camera
         width = max(1.0, self.width())
         height = max(1.0, self.height())
@@ -687,7 +649,7 @@ class CurveRhiItem(QQuickRhiItem):
                 fragment_url = curve.fragmentShader
                 if curve.is_data:
                     url = QUrl()
-                    kind = "data"
+                    kind = "world"
                     compute_url = QUrl()
                     cpu = self._points_vertices(curve)
                 elif compute_url.isLocalFile():
@@ -700,8 +662,8 @@ class CurveRhiItem(QQuickRhiItem):
                     cpu = None
                 elif curve.mathSource:
                     url = QUrl()
-                    kind = "cpu"
-                    cpu = self._cpu_vertices(curve, camera, width, height)
+                    kind = "world"
+                    cpu = self._adaptive_vertices(curve, camera, width, height)
                 else:
                     continue
                 col = curve.color

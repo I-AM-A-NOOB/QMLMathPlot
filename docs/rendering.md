@@ -24,7 +24,7 @@ Everything is drawn through the single `CurveRhiItem` in one pass:
 |---|---|
 | `intervals` | compute shader (`shaders/interval_path.comp`): one sequential invocation walks the screen columns and emits the GeoGebra interval path into a storage buffer; `path.vert/path.frag` draws it |
 | `implicit` | fragment shader (`shaders/implicit.frag`): per-pixel signed distance with domain/pole guards and a marching cell |
-| `adaptive` | `curveplotter` produces a world-space path on the CPU; `stroke_vertices` expands it to screen quads; the shared path pipeline strokes it |
+| `adaptive` | `curveplotter` produces a world-space path on the CPU (cached per expression/camera/viewport, not per style); `world_path.vert` expands it to screen quads with the shared line width/colour |
 | `data` | world-space polyline; `world_path.vert` expands it to screen quads from a per-curve uniform, so pan/zoom reuses the uploaded geometry |
 
 The compute and CPU-path producers share the stroke pipeline (vertex layout, width,
@@ -114,7 +114,8 @@ Widgets still needs a platform plugin).
 - The implicit (level-set) renderer is GPU-only in 0.7; CPU mode says so explicitly.
 - CPU mode does not draw data curves or numpy-only programs yet.
 - The compute pipeline creation remains on the render thread; the `.qsb` bake does not.
-- The CPU path samples the function per camera change; there is no cross-camera geometry
-  cache yet.
+- The adaptive path is regenerated when the camera/viewport changes (its GGB criteria are
+  view-dependent); it is not sampled again for colour/width changes, which only update the
+  uniform block.
 - A window without a usable RHI must start with the software scene graph; switching
   backends in a live window is not possible.
