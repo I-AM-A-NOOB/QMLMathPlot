@@ -262,3 +262,74 @@ def test_adaptive_curve_caches_path_separately_from_style(app: QGuiApplication) 
     finally:
         view.close()
 
+def test_compute_path_runs_on_the_opengl_backend() -> None:
+    """The interval compute shader must be usable with Qt's desktop OpenGL RHI backend."""
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    script = textwrap.dedent(
+        """
+        import sys
+        from PySide6.QtCore import QEventLoop, QTimer, QUrl
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtQuick import QQuickView
+        from qmlmathplot import Plot, qml_component_path, register_qml_types
+        from qmlmathplot.calc import SymPyProgramSource
+
+        app = QGuiApplication(sys.argv[:1])
+        register_qml_types()
+        plot = Plot(program_source=SymPyProgramSource())
+        plot.grid = False
+        plot.ticks_visible = False
+        plot.add_curve("sin(x)", color="#1f77b4")
+        view = QQuickView()
+        view.resize(900, 600)
+        view.setSource(QUrl.fromLocalFile(qml_component_path()))
+        root = view.rootObject()
+        root.setProperty("plot", plot)
+        view.show()
+        print("API", view.graphicsApi(), flush=True)
+        for _ in range(300):
+            app.processEvents()
+            if view.isExposed():
+                break
+        plot.camera.set_viewport(900, 600)
+        plot.camera.xlim = (-6.0, 6.0)
+        plot.camera.ylim = (-2.0, 2.0)
+        for _ in range(50):
+            app.processEvents()
+        result = root.grabToImage()
+        loop = QEventLoop()
+        result.ready.connect(loop.quit)
+        QTimer.singleShot(10000, loop.quit)
+        loop.exec()
+        image = result.image()
+        lit = sum(
+            1
+            for y in range(image.height())
+            for x in range(image.width())
+            if image.pixelColor(x, y).blue() > 150
+            and image.pixelColor(x, y).red() < 100
+        )
+        print("LIT", lit, flush=True)
+        view.setSource(QUrl())
+        app.processEvents()
+        view.close()
+        """
+    )
+    env = os.environ.copy()
+    env["QSG_RHI_BACKEND"] = "opengl"
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True,
+        env=env, timeout=60,
+    )
+    output = done.stdout + done.stderr
+    if "GraphicsApi.OpenGL" not in output:
+        pytest.skip(f"OpenGL RHI backend unavailable: {output[-500:]}")
+    assert done.returncode == 0, output
+    assert "No GLSL shader code" not in output, output
+    lit = int(output.split("LIT")[-1].split()[0])
+    assert lit > 1000, output
+

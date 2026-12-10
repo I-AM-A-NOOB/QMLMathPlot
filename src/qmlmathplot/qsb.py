@@ -228,7 +228,7 @@ def bake(source: str, stage: str, cache_dir: Path | str | None = None) -> Path:
     # v2: the source file must use a .vert/.frag suffix — qsb detects the stage from the
     #     suffix, so a .glsl file is treated as a vertex shader. The version goes into the
     #     hash, which invalidates old cache entries.
-    key = hashlib.sha256(f"v2\0{stage}\0{source}".encode()).hexdigest()[:16]
+    key = hashlib.sha256(f"v3\0{stage}\0{source}".encode()).hexdigest()[:16]
     out_dir = _resolve_cache_dir(cache_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _prune_if_due(out_dir)
@@ -258,7 +258,9 @@ def bake(source: str, stage: str, cache_dir: Path | str | None = None) -> Path:
         # --qt6 == --glsl "100 es,120,150" --hlsl 50 --msl 12, the standard target set for Qt
         # Quick materials
         options = (
-            ["--glsl", "310 es", "--hlsl", "50", "--msl", "12"]
+            # Desktop OpenGL needs a desktop GLSL variant; ES 3.10 alone is rejected by
+            # QRhi's OpenGL backend. 430 covers GL 4.3 compute, 450 GL 4.5+.
+            ["--glsl", "310 es,430,450", "--hlsl", "50", "--msl", "12"]
             if stage == "comp"
             else ["--qt6"]
         )

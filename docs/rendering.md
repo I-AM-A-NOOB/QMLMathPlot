@@ -27,6 +27,8 @@ Everything is drawn through the single `CurveRhiItem` in one pass:
 | `adaptive` | `curveplotter` produces a world-space path on the CPU (cached per expression/camera/viewport, not per style); `world_path.vert` expands it to screen quads with the shared line width/colour |
 | `data` | world-space polyline; `world_path.vert` expands it to screen quads from a per-curve uniform, so pan/zoom reuses the uploaded geometry. Dense data polylines keep round joins only at endpoints and sharp corners |
 
+Compute shaders are baked with GLSL ES 3.10 **and** desktop GLSL 4.30/4.50 variants, so
+the interval path runs on both D3D11 and Qt's OpenGL RHI backend (OpenGL 4.3+ for compute).
 The compute and CPU-path producers share the stroke pipeline (vertex layout, width,
 round joins, MSAA), so their visual weight is the same even though the geometry source
 differs. Data curves upload camera-independent world vertices; the vertex shader applies the

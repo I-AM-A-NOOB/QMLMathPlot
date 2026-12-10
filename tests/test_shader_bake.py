@@ -9,9 +9,10 @@ slot), so this must be tested on its own.
 
 import pytest
 import sympy as sp
-from PySide6.QtGui import QShader
+from PySide6.QtGui import QShader, QShaderVersion
 
 from qmlmathplot.calc import model
+from qmlmathplot.calc.ggb_compute import path_compute_source
 from qmlmathplot.qsb import bake
 
 X = sp.Symbol("x")
@@ -38,6 +39,19 @@ def test_baked_shader_covers_every_backend():
         QShader.Source.MslShader,
         QShader.Source.SpirvShader,
     } <= sources
+
+
+def test_compute_shader_has_a_desktop_glsl_variant():
+    """OpenGL's QRhi backend will not use a GLSL ES-only compute shader."""
+    source = path_compute_source("sin(x)")
+    shader = QShader.fromSerialized(bake(source, "comp").read_bytes())
+    desktop = {
+        key.sourceVersion().version()
+        for key in shader.availableShaders()
+        if key.source() == QShader.Source.GlslShader
+        and not (key.sourceVersion().flags() & QShaderVersion.Flag.GlslEs)
+    }
+    assert any(version >= 430 for version in desktop), desktop
 
 
 def test_bake_rejects_unknown_stage():

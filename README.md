@@ -480,7 +480,8 @@ matplotlib's ecosystem — nothing else.
 backend is used**. The implementation sets `QSG_RHI_BACKEND` before
 `QGuiApplication` (Qt reads it during platform initialisation, and a later
 `setGraphicsApi()` has no effect). On this machine (Intel driver 32.0.101.8826)
-`d3d11` and `opengl` measured pixel-for-pixel identical.
+`d3d11` and `opengl` measured pixel-for-pixel identical; the interval compute path also
+works on OpenGL 4.3+ (the shader pack contains desktop GLSL 430/450 as well as ES 3.10).
 
 ## Structure (model / view)
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- Compute shaders now include desktop GLSL 430/450 variants as well as GLSL ES 3.10.
+  Qt's OpenGL RHI backend rejected the ES-only compute shader, so interval curves were
+  blank under `QSG_RHI_BACKEND=opengl`.
+
 ### Changed
 - Data curves now upload **world-space** stroke vertices and expand them in
   `world_path.vert`; panning/zooming no longer rebuilds their geometry on the CPU. The data

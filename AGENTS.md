@@ -1204,8 +1204,9 @@ the full step budget in both directions plus both windows.
     non-empty column made ordinary functions flood when zoomed out.
 
     Traps measured while wiring it:
-    - qsb has no `comp` in `--qt6`: compute needs
-      `--glsl "310 es" --hlsl 50 --msl 12` separately; `qsb.bake(..., "comp")` now does this.
+    - qsb has no `comp` in `--qt6`: compute needs separate targets. The bake now emits
+      `--glsl "310 es,430,450" --hlsl 50 --msl 12`; the desktop variants are required by
+      Qt's OpenGL RHI backend (an ES-only compute shader fails with "No GLSL shader code").
     - `QRhiBuffer.Dynamic` + `StorageBuffer` returned false on D3D11 here; `Static` with
       `StorageBuffer | VertexBuffer` works.
     - the compute pipeline needs its own SRB (uniform dynamic offset + storage buffer);
