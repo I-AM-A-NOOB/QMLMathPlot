@@ -67,6 +67,7 @@ def render(
     dpi: float = 1.0,
     adjustable: str | None = None,
     transparent: bool = False,
+    render_mode: str = "gpu",
 ) -> QImage:
     """Render ``plot`` offscreen and return the grabbed image, in device pixels.
 
@@ -75,7 +76,11 @@ def render(
     ``height`` default to the live view's device size (``dpi`` multiplies both), and
     ``adjustable`` reconciles the two parameter sets. The pixel size changes the resolution,
     never the region: the region cannot depend on the screen's ``devicePixelRatio``.
+    ``render_mode`` is the same view choice as ``PlotView.renderMode``.
     """
+    from .view import normalise_render_mode
+
+    render_mode = normalise_render_mode(render_mode)
     dpi = float(dpi)
     if not dpi > 0:
         raise ValueError(f"dpi must be positive, got {dpi!r}")
@@ -113,6 +118,7 @@ def render(
         if root is None:
             raise RuntimeError("the QML component has no root object")
         root.setProperty("plot", plot)
+        root.setProperty("renderMode", render_mode)
 
         # width/height are device pixels, so the offscreen view gets the logical size
         pixel_ratio = widget.devicePixelRatioF()

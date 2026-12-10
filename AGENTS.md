@@ -1534,7 +1534,7 @@ the full step budget in both directions plus both windows.
 
 
 80. **CPU mode is a first-class platform target, not just an error fallback.** For machines
-    without a usable RHI backend the host sets `Plot.renderMode = "cpu"` (or
+    without a usable RHI backend the host sets `PlotView.renderMode = "cpu"` (or
     `MathPlotWidget(..., render_mode="cpu")`, or `qmlmathplot --software`) and starts Qt Quick
     with `QT_QUICK_BACKEND=software` (before `QGuiApplication`). `PlotCurves.qml` puts the RHI
     item behind a `Loader` that is inactive in cpu mode: verifying with the software backend
@@ -1542,3 +1542,21 @@ the full step budget in both directions plus both windows.
     merely `visible: false`, and none after the Loader change. CPU mode still needs the
     remaining coverage (data curves, numpy-only programs, implicit) before it can replace the
     GPU renderer for every curve; those gaps are tracked in the audit list.
+
+81. **0.8 made the renderer a view property and `aspect` numeric-only.** `Plot.renderMode`
+    and `Plot.renderModeChanged` are gone; `PlotView.renderMode` (`"gpu"`/`"cpu"`),
+    `MathPlotWidget(..., render_mode=…)`, `qmlmathplot --render-mode`, and
+    `to_image(..., render_mode=…)` are the entry points. `MathPlotWidget.to_image()` /
+    `savefig()` inherit the widget's mode; `Plot` remains explicit because it has no view.
+    `Plot` is pure model state; the CPU path is unchanged. `Camera.aspect` /
+    `Plot.aspect` / `MathPlotWidget.aspect` are positive floats defaulting to `1.0`
+    (square units); `"auto"` is rejected. The old auto behaviour was
+    not 1:1 and not adaptive after the first size report: it set two independent scales from
+    `HOME_VIEW` and the first `set_viewport`, then kept them while the ranges followed the
+    widget. The new default keeps the home x range at 12 and expands y, so the first frame
+    differs (900×600 goes from y ±2 to ±4).
+    Trap: tests or hosts that do `camera.xlim = …` **then** `camera.ylim = …` no longer get
+    both requested ranges — the fixed aspect re-derives the other axis. Use
+    `camera.set_view(cx, cy, sx, sy)` when both ranges matter; `test_render_smoke.py` and
+    `test_implicit.py` were pinned that way. The implicit/pole render tests are pixel tests of
+    the classic 12x4 view, not of the default aspect.

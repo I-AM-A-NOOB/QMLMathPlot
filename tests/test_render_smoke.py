@@ -70,8 +70,14 @@ def _render_plot(app: QGuiApplication, expression: str | None = None,
     if plot is not None:
         camera = plot.camera
         camera.set_viewport(float(WIDTH), float(HEIGHT))
-        camera.xlim = xlim if xlim is not None else (HOME[0], HOME[1])
-        camera.ylim = ylim if ylim is not None else (HOME[2], HOME[3])
+        # Set both scales at once: xlim then ylim would re-derive the other axis under the
+        # fixed aspect. The render tests pin the old 12x4 view for their pixel arithmetic.
+        x_range = xlim if xlim is not None else (HOME[0], HOME[1])
+        y_range = ylim if ylim is not None else (HOME[2], HOME[3])
+        camera.set_view(
+            0.5 * (x_range[0] + x_range[1]), 0.5 * (y_range[0] + y_range[1]),
+            (x_range[1] - x_range[0]) / WIDTH, (y_range[1] - y_range[0]) / HEIGHT,
+        )
         if pan_pixels:
             camera.pan_pixels(0.0, pan_pixels)
         if zoom_steps:

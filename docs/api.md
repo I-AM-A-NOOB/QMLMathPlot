@@ -1,6 +1,6 @@
 # API reference
 
-This is the reference for the 0.7 API. Python names are `snake_case`; Qt property names are
+This is the reference for the 0.8 API. Python names are `snake_case`; Qt property names are
 `camelCase` and work from QML. Every Qt property has a notify signal named `<name>Changed`
 unless noted.
 
@@ -59,14 +59,13 @@ Plot(parent=None, *, program_source: ProgramSource | None = None)
 | name | type | notes |
 |---|---|---|
 | `program_source` | `ProgramSource or None` | plain Python property; setting it re-resolves existing text curves |
-| `renderMode` | `"gpu"` / `"cpu"` | curve renderer; invalid values raise `ValueError` |
 | `sampleCount` | `1`, `2`, `4` or `8` (default `4`) | MSAA samples of the RHI target; lower values trade edge quality for a smaller multisample buffer |
 | `plotError` | `str` (read-only) | first non-empty curve error |
 | `camera` | `Camera` | where you look |
 | `curves` | `CurveListModel` | the curves |
 | `annotations`, `guides` | list models | text/arrow annotations, h/v guides |
 | `xlim`, `ylim` | pair (forwarded to `camera`) | visible range |
-| `aspect` | `"auto"` or a number (forwarded) | y/x scale ratio |
+| `aspect` | `float` (default `1.0`, forwarded) | x scale / y scale; `1.0` = square units |
 
 Style properties (all have notify signals; themes write them):
 
@@ -130,15 +129,18 @@ xticks; yticks     # [[value, label], ...] (lists, not tuples: QML-safe)
 
 ```python
 to_image(*, xlim=None, ylim=None, width=None, height=None, dpi=1.0,
-         adjustable=None, transparent=False) -> QImage
+         adjustable=None, transparent=False, render_mode="gpu") -> QImage
 savefig(path, *, backend="qt", **kwargs)
 to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
 ```
 
-- `to_image` renders the canvas region offscreen in device pixels; needs a `QApplication`
+- `Plot.to_image` is an **export**, not a live screenshot: it re-renders offscreen. For a
+  live grab use QML `grabToImage()` or the widget's `grabFramebuffer()`. It renders the canvas
+  region in device pixels; needs a `QApplication`
   (QtWidgets is imported lazily) and raises a clear error in a pure-QML host.
   `width`/`height` default to the live device size; `dpi` multiplies them. `adjustable` is
-  `"box"`, `"datalim"` or `"stretch"`.
+  `"box"`, `"datalim"` or `"stretch"`. `render_mode` selects the offscreen view's renderer
+  (`"gpu"` default, or `"cpu"`); it is independent of `Plot`, which has no renderer state.
 - `savefig` uses the Qt raster export (`backend="qt"`) or the sampled matplotlib hand-off
   (`backend="matplotlib"`; `.svg`/`.pdf` work, needs the `[matplotlib]` extra).
 - `to_matplotlib` samples each curve's `Program.numpy`; implicit curves are skipped (a
@@ -150,7 +152,7 @@ to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
 |---|---|
 | `centre` | world point at the item centre |
 | `zoom` | world units per logical pixel on x |
-| `aspect` | `"auto"` or y/x scale ratio |
+| `aspect` | `float` (default `1.0`): x scale / y scale; `1.0` = square units |
 | `scale_x`, `scale_y` | world units per logical pixel (derived) |
 | `xlim`, `ylim` | visible range (derived from centre/scale/size) |
 | `viewport` | last reported viewport size |
@@ -202,7 +204,7 @@ Methods: `add_curve`, `add_program`, `add_points`, `add_implicit`, `remove_curve
 ```python
 MathPlotWidget(expression="sin(x)", parent=None, *,
                plot=None, line_width=None, curve_color=None, background_color=None,
-               aspect="auto", program_source=None, render_mode="gpu",
+               aspect=1.0, program_source=None, render_mode="gpu",
                sample_count=None)
 ```
 
@@ -210,8 +212,11 @@ Requires a `QApplication`. With `program_source=None` and a text expression, the
 constructor raises `ProgramSourceMissingError`. Pass `plot=` to host an existing model.
 
 Properties/methods: `plot`, `curve`, `expression`, `error`, `line_width`, `curve_color`,
-`background_color`, `aspect`, `view_bounds()`, `reset_view()`, `zoom(delta, u=0.5, v=0.5)`,
-`pan_pixels(dx, dy)`. Signals: `expressionChanged`, `errorChanged`.
+`background_color`, `aspect`, `render_mode`, `view_bounds()`,
+`reset_view()`, `zoom(delta, u=0.5, v=0.5)`, `pan_pixels(dx, dy)`,
+`to_image(**kwargs)`, `savefig(path, backend="qt", **kwargs)`.
+`to_image`/`savefig` inherit the widget's `render_mode` for the Qt backend; an explicit
+`render_mode=` still wins. Signals: `expressionChanged`, `errorChanged`.
 
 ## QML `PlotView`
 
@@ -219,7 +224,7 @@ Properties/methods: `plot`, `curve`, `expression`, `error`, `line_width`, `curve
 import QmlMathPlot 2.0
 PlotView {
     plot: backendPlot          // a Plot created in Python (required for text curves)
-    renderMode: "gpu"          // mirrors plot.renderMode; "cpu" for software backends
+    renderMode: "gpu"          // "gpu" (RHI) or "cpu" (QPainter); view-only
     anchors.fill: parent
 }
 ```

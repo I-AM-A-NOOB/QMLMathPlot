@@ -104,17 +104,17 @@ def test_implicit_curves_say_they_need_the_gpu(app: QGuiApplication) -> None:
     assert curve == 0, "CPU mode must not draw an implicit curve"
 
 
-def test_the_plot_render_mode_selects_the_cpu_backend(app: QGuiApplication) -> None:
-    """The mode is a model property, so a Python host selects it before the window shows."""
+def test_the_view_render_mode_selects_the_cpu_backend(app: QGuiApplication) -> None:
+    """The mode is a view property, so a Python host selects it before the window shows."""
     view = QQuickView()
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
     view.resize(WIDTH, HEIGHT)
     view.setSource(QUrl.fromLocalFile(qml_component_path()))
     root = view.rootObject()
     plot = Plot()
-    plot.renderMode = "cpu"
     plot.add_curve("tan(x)")
     root.setProperty("plot", plot)
+    root.setProperty("renderMode", "cpu")
     view.show()
     for _ in range(200):
         app.processEvents()
@@ -141,7 +141,7 @@ def test_the_plot_render_mode_selects_the_cpu_backend(app: QGuiApplication) -> N
         if image.pixelColor(x, y).blue() > 100 and image.pixelColor(x, y).red() < 120
     )
     view.close()
-    assert lit > 1000, "the model-level renderMode did not switch to QPainter"
+    assert lit > 1000, "the view-level renderMode did not switch to QPainter"
 
 
 def test_cpu_mode_runs_on_the_software_scene_graph() -> None:
@@ -165,12 +165,12 @@ def test_cpu_mode_runs_on_the_software_scene_graph() -> None:
         plot = Plot(program_source=SymPyProgramSource())
         plot.grid = False
         plot.ticks_visible = False
-        plot.renderMode = "cpu"
         plot.add_curve("sin(x)")
         view = QQuickView()
         view.setSource(QUrl.fromLocalFile(qml_component_path()))
         root = view.rootObject()
         root.setProperty("plot", plot)
+        root.setProperty("renderMode", "cpu")
         view.resize(600, 400)
         view.show()
         for _ in range(300):

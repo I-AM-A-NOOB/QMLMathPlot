@@ -1,10 +1,10 @@
 """Camera layer: where we look at the infinite canvas, plus the nice-number tick algorithm.
 
 The camera stores three numbers that do not depend on the widget at all — ``centre``,
-``zoom`` (world units per *logical* pixel on x) and ``aspect`` (the ratio of the y scale to
-the x scale; ``"auto"`` leaves it to the widget's shape). The visible range (``xlim`` /
-``ylim``) is *derived* from them and the last reported size, so resizing changes what is
-visible without touching the state — which is what makes an infinite canvas cheap.
+``zoom`` (world units per *logical* pixel on x) and ``aspect`` (the x scale divided by the
+y scale; ``1.0`` means square units). The visible range (``xlim`` / ``ylim``) is *derived*
+from them and the last reported size, so resizing changes what is visible without touching
+the state — which is what makes an infinite canvas cheap.
 """
 
 from __future__ import annotations
@@ -19,11 +19,12 @@ from .input import ViewInput
 
 __all__ = ["HOME_SIZE", "HOME_VIEW", "Camera", "nice_ticks"]
 
-#: Home view — the classic 12x4 window — as (xmin, xmax, ymin, ymax).
+#: Home view — a 12-wide, 4-tall reference range — as (xmin, xmax, ymin, ymax).
 #:
 #: The home is a *view*, but the camera stores scales, so the two meet at a reference size:
-#: the first reported size turns the home view into (zoom, y scale) for that widget, and
-#: the constants below are only the fallback used before any size is known.
+#: the first reported size turns the home view into scales for that widget, and the
+#: constants below are only the fallback used before any size is known. With the default
+#: ``aspect=1.0`` the x range stays 12 and y expands when the widget is taller than 3:1.
 HOME_VIEW = (-6.0, 6.0, -2.0, 2.0)
 #: Reference size for the home view (before the first ``set_viewport``).
 HOME_SIZE = (900.0, 600.0)
@@ -83,9 +84,8 @@ def _qml_pairs(ticks: list[tuple[float, str]]) -> list[list[float | str]]:
 class Camera(QObject):
     """The view onto the infinite canvas: centre, zoom (units per logical pixel) and aspect.
 
-    ``aspect`` is the ratio of the y scale to the x scale, so ``1.0`` means square units (a
-    world circle is drawn round) and ``"auto"`` keeps the two scales independent, letting the
-    widget's shape decide how much canvas is visible.
+    ``aspect`` is the x scale divided by the y scale, so ``1.0`` means square units (a world
+    circle is drawn round); it is always a positive number.
     """
 
     viewChanged = Signal()
@@ -104,8 +104,7 @@ class Camera(QObject):
         super().__init__(parent)
         self._centre = QVector2D(0.0, 0.0)
         self._zoom = (HOME_VIEW[1] - HOME_VIEW[0]) / HOME_SIZE[0]
-        self._aspect: str | float = "auto"
-        self._y_scale = (HOME_VIEW[3] - HOME_VIEW[2]) / HOME_SIZE[1]
+        self._aspect = 1.0
         self._size: tuple[float, float] | None = None
         # True while the home *view* has not been resolved for a real size: the first report
         # then sets the scales from it, so a window opened at any size shows the home window.
@@ -148,52 +147,45 @@ class Camera(QObject):
 
     zoom: float = Property(float, _get_zoom, _set_zoom, notify=viewChanged)
 
-    def _get_aspect(self) -> str | float:
+    def _get_aspect(self) -> float:
         return self._aspect
 
-    def _set_aspect(self, value: str | float) -> None:
-        if isinstance(value, str):
-            if value != "auto":
-                raise ValueError(f'aspect must be "auto" or a positive number, got {value!r}')
-        elif not float(value) > 0:
+    def _set_aspect(self, value: float) -> None:
+        try:
+            aspect = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"aspect must be a positive number, got {value!r}") from None
+        if not aspect > 0:
             raise ValueError(f"aspect must be positive, got {value!r}")
-        if value == self._aspect:
+        if aspect == self._aspect:
             return
         self._stop_animation()
         old_y = self.scale_y
-        self._aspect = value
+        self._aspect = aspect
         self._home = False
-        if isinstance(value, str):
-            self._y_scale = old_y            # switching to "auto" keeps the current shape
-        else:
-            # Expand, never crop: a numeric aspect may only show *more* than was visible.
-            self._scale_to(max(self._zoom, float(value) * old_y), keep_ratio=False)
+        # Expand, never crop: a numeric aspect may only show *more* than was visible.
+        self._scale_to(max(self._zoom, aspect * old_y))
         self.aspectChanged.emit()
         self._view_changed()
 
-    aspect: str | float = Property("QVariant", _get_aspect, _set_aspect, notify=aspectChanged)
+    aspect: float = Property(float, _get_aspect, _set_aspect, notify=aspectChanged)
 
     def _get_scale_x(self) -> float:
         return self._zoom
 
     def _get_scale_y(self) -> float:
-        if isinstance(self._aspect, str):
-            return self._y_scale
-        return self._zoom / float(self._aspect)
+        return self._zoom / self._aspect
 
     scale_x: float = Property(float, _get_scale_x, notify=viewChanged)
     scale_y: float = Property(float, _get_scale_y, notify=viewChanged)
 
-    def _scale_to(self, value: float, *, keep_ratio: bool = True) -> None:
-        """Set the x scale; in "auto" mode both scales move together (a uniform zoom)."""
+    def _scale_to(self, value: float) -> None:
+        """Set the x scale; the y scale follows from ``aspect``."""
         value = min(max(value, self.MIN_SCALE), self.MAX_SCALE)
         if value == self._zoom:
             return
         self._stop_animation()
-        factor = value / self._zoom
         self._zoom = value
-        if keep_ratio and isinstance(self._aspect, str):
-            self._y_scale = min(max(self._y_scale * factor, self.MIN_SCALE), self.MAX_SCALE)
         self._home = False
         self._view_changed()
 
@@ -214,7 +206,7 @@ class Camera(QObject):
             return
         self._stop_animation()
         self._centre = QVector2D(0.5 * (lo + hi), self._centre.y())
-        self._scale_to((hi - lo) / width)    # keeps the ratio: y follows the same factor
+        self._scale_to((hi - lo) / width)
 
     def _get_ylim(self) -> QVector2D:
         _, height = self._effective_size()
@@ -228,12 +220,7 @@ class Camera(QObject):
             return
         self._stop_animation()
         self._centre = QVector2D(self._centre.x(), 0.5 * (lo + hi))
-        if isinstance(self._aspect, str):
-            self._y_scale = min(max((hi - lo) / height, self.MIN_SCALE), self.MAX_SCALE)
-            self._home = False
-            self._view_changed()
-        else:
-            self._scale_to((hi - lo) / height * float(self._aspect), keep_ratio=False)
+        self._scale_to((hi - lo) / height * self._aspect)
 
     xlim: QVector2D = Property("QVariant", _get_xlim, _set_xlim, notify=viewChanged)
     ylim: QVector2D = Property("QVariant", _get_ylim, _set_ylim, notify=viewChanged)
@@ -364,8 +351,6 @@ class Camera(QObject):
             return
         self._centre = QVector2D(centre_x, centre_y)
         self._zoom = scale_x
-        if isinstance(self._aspect, str):
-            self._y_scale = scale_y
         self._home = False
         self._view_changed()
 
@@ -400,11 +385,7 @@ class Camera(QObject):
         """The state after scaling ``base`` by ``factor`` with (u, v) held fixed."""
         bx, by, bsx, bsy = base
         tsx = min(max(bsx * factor, self.MIN_SCALE), self.MAX_SCALE)
-        actual = tsx / bsx
-        if isinstance(self._aspect, str):
-            tsy = min(max(bsy * actual, self.MIN_SCALE), self.MAX_SCALE)
-        else:
-            tsy = tsx / float(self._aspect)
+        tsy = tsx / self._aspect
         if width > 0 and height > 0:
             anchor_x = bx + (u - 0.5) * width * bsx
             anchor_y = by + (0.5 - v) * height * bsy
@@ -464,18 +445,17 @@ class Camera(QObject):
 
         The camera normally derives the y scale from ``aspect``; this is the primitive for a
         caller that has two scales in hand — the exporter borrowing the camera for a render,
-        and restoring it afterwards. ``"auto"`` stays "auto" (the scales are simply set), a
-        numeric aspect is re-derived from the pair so the two scales are exactly as asked.
+        and restoring it afterwards. The pair re-derives ``aspect`` so both scales are exactly
+        as asked.
         """
         self._stop_animation()
         scale_x = min(max(float(scale_x), self.MIN_SCALE), self.MAX_SCALE)
         scale_y = min(max(float(scale_y), self.MIN_SCALE), self.MAX_SCALE)
         self._centre = QVector2D(float(centre_x), float(centre_y))
         self._zoom = scale_x
-        if isinstance(self._aspect, str):
-            self._y_scale = scale_y
-        else:
-            self._aspect = scale_x / scale_y
+        aspect = scale_x / scale_y
+        if aspect != self._aspect:
+            self._aspect = aspect
             self.aspectChanged.emit()
         self._home = False
         self._view_changed()
@@ -506,12 +486,7 @@ class Camera(QObject):
         width, height = self._effective_size()
         x_scale = (HOME_VIEW[1] - HOME_VIEW[0]) / width
         y_scale = (HOME_VIEW[3] - HOME_VIEW[2]) / height
-        if isinstance(self._aspect, str):
-            self._zoom, self._y_scale = x_scale, y_scale
-        else:
-            aspect = float(self._aspect)
-            self._zoom = max(x_scale, aspect * y_scale)   # expand, never crop
-            self._y_scale = self._zoom / aspect
+        self._zoom = max(x_scale, self._aspect * y_scale)   # expand, never crop
         if self._size is not None:
             self._home = False
 

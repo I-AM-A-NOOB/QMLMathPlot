@@ -41,7 +41,7 @@ ApplicationWindow {
         // The app side owns the model: it adds its own curve (the component's own default
         // curve is only added when nothing did, so this one wins).
         view.plot.add_curve(window.initialExpression);
-        aspectBox.currentIndex = 1;             // start at 1:1: no distortion on resize
+        aspectBox.currentIndex = 0;             // start at 1:1: no distortion on resize
         view.plot.camera.aspect = aspectBox.currentValue;
     }
 
@@ -84,7 +84,6 @@ ApplicationWindow {
                 textRole: "text"
                 valueRole: "value"
                 model: [
-                    { text: "Auto (widget shape)", value: "auto" },
                     { text: "1:1 (square)", value: 1.0 },
                     { text: "2:1", value: 2.0 },
                     { text: "1:2", value: 0.5 }

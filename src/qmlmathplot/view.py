@@ -12,11 +12,25 @@ from .pathcurve import PathCurveItem
 from .plot import Plot
 from .rhi import CurveRhiItem
 
-__all__ = ["QML_MAJOR", "QML_MINOR", "QML_URI", "qml_component_path", "register_qml_types"]
+__all__ = [
+    "QML_MAJOR", "QML_MINOR", "QML_URI",
+    "RENDER_MODES", "normalise_render_mode", "qml_component_path", "register_qml_types",
+]
 
 QML_URI = "QmlMathPlot"
 QML_MAJOR = 2
 QML_MINOR = 0
+
+#: Values accepted by ``PlotView.renderMode`` / ``MathPlotWidget(render_mode=...)``.
+RENDER_MODES = ("gpu", "cpu")
+
+
+def normalise_render_mode(value: object) -> str:
+    """Validate a renderer choice; raise the one message every Python entry point shares."""
+    mode = str(value)
+    if mode not in RENDER_MODES:
+        raise ValueError(f"render_mode must be one of {RENDER_MODES}, got {value!r}")
+    return mode
 
 _registered = False
 

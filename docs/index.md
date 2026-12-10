@@ -13,6 +13,7 @@ infinite and camera-driven: a `Plot` owns a `Camera` (where you look) and a list
 | build the expressions myself (a worker, another language, a notebook) | [Programs and calculators](programs.md) |
 | choose the GPU or CPU renderer, deploy without a GPU | [Rendering modes](rendering.md) |
 | move code from 0.5 / 0.6 | [Migration to 0.7](migration-0.7.md) |
+| move code from 0.7 | [Migration to 0.8](migration-0.8.md) |
 | read the original design rationale | [API design (historical)](api-design.md) |
 | 阅读中文概览 | [中文说明](zh-CN.md) |
 | 维护者视角（文件/接口/GGB 分类/坑） | [维护者简报（中文）](briefing.zh-CN.md) |

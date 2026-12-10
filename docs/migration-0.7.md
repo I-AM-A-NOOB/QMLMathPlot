@@ -1,5 +1,8 @@
 # Migration to 0.7
 
+> Historical. 0.8 moved `renderMode` from `Plot` to `PlotView`, `MathPlotWidget` and the
+> image export; see [Migration to 0.8](migration-0.8.md).
+
 0.7 is a breaking release. There are no compatibility shims: the 0.6 process client,
 `Plot.calculator`, `Curve.expr`, `Plot.to_sympy` and the QML `defaultExpression` are gone.
 This page lists the replacements.

@@ -50,8 +50,9 @@ Item {
     // objects (the plot is an injected property, not an id).
     property QtObject camera: root.plot.camera
     property QtObject curves: root.plot.curves
-    //: Mirrors the model's mode; a host that sets this property directly overrides the binding.
-    property string renderMode: root.plot.renderMode
+    // Renderer family for this view: "gpu" (RHI) or "cpu" (QPainter). This is a view
+    // decision, not model state; set it before the first frame.
+    property string renderMode: "gpu"
 
     // World <-> screen. The camera maps the centre to the middle of the item, so screen x grows
     // right and screen y grows down (vUV is top-down in the shader too).

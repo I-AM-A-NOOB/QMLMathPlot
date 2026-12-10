@@ -1,7 +1,7 @@
 # QMLMathPlot 维护者简报（中文）
 
 > 面向作者自己的内部文档，不是用户手册。用户文档见 `docs/index.md`；工程陷阱的原始记录见
-> `AGENTS.md`。版本基线：0.7.2（2026-11-18）。
+> `AGENTS.md`。版本基线：0.8.0（2026-12-10）；破坏性 API 调整见 `docs/migration-0.8.md`。
 
 ## 0. 一分钟版本
 
@@ -14,10 +14,10 @@
   2. `implicit` → GPU fragment（逐像素 signed distance + 域/极点守卫 + marching cell）；
   3. `adaptive` → CPU `CurvePlotter` 生成世界路径 → 共享 `path.vert/frag` 笔画；
   4. `data` → 点集折线走同一笔画管线。
-- `renderMode="gpu"`（RHI）或 `"cpu"`（QPainter，给无 RHI 平台；软件场景图
+- `PlotView.renderMode="gpu"`（RHI）或 `"cpu"`（QPainter，给无 RHI 平台；软件场景图
   `QT_QUICK_BACKEND=software`）。CPU 模式目前只完整覆盖 1-D；implicit 明确提示，
   data / numpy-only 源尚未绘制。
-- 测试基线：287 passed、3 xfailed（oracle 已知差异）；`ruff`（F/E9/I）全绿。
+- 测试基线：296 passed、3 xfailed（oracle 已知差异）；`ruff`（F/E9/I）全绿。
 
 ## 1. 文件逐个作用
 
@@ -31,7 +31,7 @@
 | `docs/` | 用户文档 + 本简报 + 历史设计文档 |
 | `tools/ggb_oracle/` | 用真实 GeoGebra 生成 oracle fixture 的 Java 探针 |
 | `AGENTS.md` | 历史踩坑记录（编号条目，改渲染前先读） |
-| `CHANGELOG.md` | 版本变更（0.7.2 已发布） |
+| `CHANGELOG.md` | 版本变更（0.8.0 已发布） |
 | `pyproject.toml` | 版本、依赖、extras、pytest/ruff 配置 |
 | `uv.lock` | uv 锁文件（镜像 URL 会随本机 uv 配置变化） |
 
@@ -41,7 +41,7 @@
 |---|---|
 | `protocol.py` | `Program`、`ProgramSource` 协议、`ProgramSourceMissingError`、帧编解码（无 Qt/SymPy） |
 | `program.py` | 把 `Program.math/numpy` 编译成函数；命名空间只含模块 + `abs` + 显式空 `__builtins__` |
-| `plot.py` | `Plot`：相机、曲线列表、标注/参考线、样式、主题、导出入口、`renderMode`、`plotError` |
+| `plot.py` | `Plot`：相机、曲线列表、标注/参考线、样式、主题、导出入口、`plotError` |
 | `camera.py` | `Camera`：centre/zoom/aspect、派生范围、nice ticks、输入与动画、`set_viewport` |
 | `curve.py` | `Curve`/`CurveListModel`/`ImplicitCurve`：文本 → `Program` → 异步 qsb、generation、错误保留；数据点 |
 | `view.py` | QML 类型注册（URI `QmlMathPlot 2.0`）与组件路径 |
@@ -66,7 +66,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `PlotView.qml` | 组件根：模型注入、尺寸上报、相机映射、键盘/焦点；`renderMode` 跟随 `plot.renderMode` |
+| `PlotView.qml` | 组件根：模型注入、尺寸上报、相机映射、键盘/焦点；`renderMode` 是视图属性 |
 | `PlotCurves.qml` | GPU：RHI item 放在 `Loader` 里（CPU 模式不实例化）；CPU：`CpuCurves` 放在另一个 `Loader` |
 | `CpuCurves.qml` | 每条曲线一个 `PathCurveItem`；隐函数显示 “implicit curves need the GPU renderer” |
 | `PlotFurniture.qml` | Canvas 画的网格/坐标轴/刻度/标题/标签（像素对齐见 AGENTS 35/36） |
@@ -259,7 +259,7 @@ Eq(lhs, rhs) / 显式 implicit=True / 自由符号含 y  -> implicit
 
 ### 4.2 CPU（平台模式）
 
-- `Plot.renderMode="cpu"`；`PlotCurves.qml` 的 RHI `Loader` 不激活，所以软件场景图下不会出现
+- `PlotView.renderMode="cpu"`；`PlotCurves.qml` 的 RHI `Loader` 不激活，所以软件场景图下不会出现
   “No QRhi found” 警告。
 - 1-D：`PathCurveItem` → `curveplotter.plot_curve(Program.math)` → QPainterPath；
   implicit 显示明确提示；data / 仅 numpy 源目前空白（待补）。
@@ -269,8 +269,8 @@ Eq(lhs, rhs) / 显式 implicit=True / 自由符号含 y  -> implicit
 
 ### 4.3 导出
 
-`to_image`/`savefig(backend="qt")` 用离屏 `QQuickWidget`（惰性 QtWidgets），继承
-`plot.renderMode`；`savefig(backend="matplotlib")` 走 `mpl.py` 的采样图（无 SymPy）。
+`to_image`/`savefig(backend="qt")` 用离屏 `QQuickWidget`（惰性 QtWidgets），显式接收
+`render_mode`（默认 `"gpu"`）；`savefig(backend="matplotlib")` 走 `mpl.py` 的采样图（无 SymPy）。
 导出前要排空 `Canvas` 的排队绘制（AGENTS 54）。
 
 ## 5. 性能数据（本机实测）
@@ -301,16 +301,16 @@ uv run ruff check src tests examples       # F/E9/I
 
 ## 7. 发布与打包
 
-- 版本在 `pyproject.toml`；0.7.2（2026-11-18）已发布。
+- 版本在 `pyproject.toml`；0.8.0（2026-12-10）已发布。
 - extras：`[calc]`=sympy；`[matplotlib]`/`[mpl]`=matplotlib。核心依赖 PySide6 + numpy。
-- 发布：填 CHANGELOG 日期 → push → `git tag v0.7.2` → push tag；GitHub Actions
+- 发布：填 CHANGELOG 日期 → push → `git tag v0.8.0` → push tag；GitHub Actions
   `Publish to PyPI` 构建并在 tag 时发布。本机 `github.com:443` 不通，`origin` 已改为
   `ssh://git@ssh.github.com:443/...`（deploy key；不想保留时 `gh repo deploy-key delete`）。
 
 ## 8. 已知限制 / 路线
 
 - CPU 模式：data 曲线、仅 numpy 源、implicit 轮廓未做；implicit 目前明确提示。
-- 运行时 GPU→CPU 自动 fallback 未做；`renderMode` 是启动时的平台选择。
+- 运行时 GPU→CPU 自动 fallback 未做；`PlotView.renderMode` 是启动时的平台选择。
 - compute pipeline 创建仍在 render 线程。
 - 大数据 `add_points` 每次相机变化重建屏幕顶点；可改为世界坐标一次上传 + 顶点着色器变换。
 - 1-D compute 路径是单 invocation 顺序列循环（不是并行）；这是 GGB 状态机的形状。

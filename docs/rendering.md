@@ -1,20 +1,31 @@
 # Rendering modes
 
-`Plot.renderMode` selects how curves are rasterised:
+`PlotView.renderMode` selects how curves are rasterised:
 
 | value | path |
 |---|---|
 | `"gpu"` (default) | `CurveRhiItem` (`QQuickRhiItem`) inside Qt Quick's RHI scene graph |
 | `"cpu"` | `PathCurveItem` (`QQuickPaintedItem`) per curve, drawing with QPainter |
 
-The QML component mirrors the model (`PlotView.renderMode: plot.renderMode`). A host can set
-it in Python, pass `render_mode=` to `MathPlotWidget`, or use `qmlmathplot --render-mode` /
-`--software`. MSAA is selectable with `MathPlotWidget(..., sample_count=2)` or
-`qmlmathplot --msaa {1,2,4,8}` (default 4).
+It is a **view** choice, not model state. A host sets it on the QML root, passes
+`render_mode=` to `MathPlotWidget`, passes `render_mode=` to `Plot.to_image` / `savefig`, or
+uses `qmlmathplot --render-mode` / `--software`. MSAA is selectable with
+`MathPlotWidget(..., sample_count=2)` or `qmlmathplot --msaa {1,2,4,8}` (default 4).
 
 There is **no runtime `"auto"` probe**. The backend is a deployment decision: Qt reads
 `QSG_RHI_BACKEND` / `QT_QUICK_BACKEND` during platform initialisation, before
 `QGuiApplication`, and a live window cannot switch scene-graph backends.
+
+## Screenshot vs export
+
+| need | API | renderer |
+|---|---|---|
+| live pixels of the view | QML `grabToImage()`, `QQuickWidget.grabFramebuffer()` | the view's own renderer |
+| export the widget's current view | `MathPlotWidget.to_image()` / `savefig()` | inherits the widget's `render_mode` |
+| export a model with no widget | `Plot.to_image()` / `savefig(backend="qt")` | explicit `render_mode="gpu"` (default) or `"cpu"` |
+
+`Plot.to_image()` is not a screenshot: it re-renders an offscreen QML view so the region and
+pixel size are deterministic. A live screenshot should not go through the export path.
 
 ## GPU mode
 
@@ -64,7 +75,10 @@ from qmlmathplot import Plot
 from qmlmathplot.calc import SymPyProgramSource
 
 plot = Plot(program_source=SymPyProgramSource())
-plot.renderMode = "cpu"
+
+# QML: PlotView { plot: plot; renderMode: "cpu" }
+# QtWidgets: MathPlotWidget(..., render_mode="cpu")
+# export: plot.to_image(render_mode="cpu")
 ```
 
 or:
@@ -95,11 +109,20 @@ software backend is the main CPU-mode bottleneck.
 
 ### Export in CPU mode
 
-`Plot.to_image()` / `savefig(backend="qt")` render an offscreen `QQuickWidget`; the widget
-inherits `plot.renderMode`, so CPU mode exports through QPainter. This was verified on a
-normal (RHI) desktop: `MathPlotWidget(..., render_mode="cpu")` followed by `to_image()`
-produces the curve. A fully software `QQuickWidget` environment is host-dependent (Qt
-Widgets still needs a platform plugin).
+`Plot.to_image()` / `savefig(backend="qt")` render an offscreen `QQuickWidget`; the model
+has no view, so `render_mode` is explicit (default `"gpu"`). The widget-level wrappers
+inherit their own mode:
+
+```python
+widget = MathPlotWidget(..., render_mode="cpu")
+image = widget.to_image()                    # CPU, no render_mode argument
+widget.savefig("plot.png")                   # CPU as well
+```
+
+`Plot.to_image(render_mode="cpu")` remains available for a model that has no widget. This was
+verified on a normal (RHI) desktop: `MathPlotWidget(..., render_mode="cpu")` followed by
+`to_image()` produces the curve. A fully software `QQuickWidget` environment is
+host-dependent (Qt Widgets still needs a platform plugin).
 
 ## Runtime failure behaviour
 
@@ -107,7 +130,7 @@ Widgets still needs a platform plugin).
   drawing stays.
 - A failed shader bake keeps the previous shaders and sets `curve.error`.
 - Pipeline/resource creation failures in the renderer currently propagate (there is no
-  automatic GPU→CPU switch); use `renderMode="cpu"` up front on a platform where the RHI is
+  automatic GPU→CPU switch); use `PlotView.renderMode="cpu"` up front on a platform where the RHI is
   unreliable.
 - CLI/API errors do not throw into QML: the component never calls `add_curve` by itself.
 

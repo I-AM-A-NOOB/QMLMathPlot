@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-10
+
+### Breaking
+- **The renderer moved from the model to the view.** `Plot.renderMode` /
+  `Plot.renderModeChanged` were removed. Set `PlotView.renderMode`, pass
+  `MathPlotWidget(..., render_mode=...)`, `qmlmathplot --render-mode`, or the new
+  `render_mode=` keyword of `to_image()` / `savefig()`. The CPU path itself is unchanged.
+- **`aspect="auto"` was removed.** `Camera.aspect` / `Plot.aspect` / `MathPlotWidget.aspect`
+  are positive floats and default to `1.0` (square units). The default view is now square:
+  the home x range stays 12 world units and the y range expands. Explicit numeric aspects
+  keep working; migration is in `docs/migration-0.8.md`.
 
 ### Fixed
 - Compute shaders now include desktop GLSL 430/450 variants as well as GLSL ES 3.10.
   Qt's OpenGL RHI backend rejected the ES-only compute shader, so interval curves were
   blank under `QSG_RHI_BACKEND=opengl`.
+
+### Added
+- `MathPlotWidget.to_image()` and `MathPlotWidget.savefig()`: the common export path inherits
+  the widget's `render_mode`; an explicit `render_mode=` still wins. `Plot.to_image()` remains
+  the lower-level export (and is not a live screenshot; QML `grabToImage()` is).
 
 ### Changed
 - Data curves now upload **world-space** stroke vertices and expand them in
@@ -17,6 +32,8 @@
 - Adaptive (`CurvePlotter`) paths use the same world pipeline. Their path operations are
   cached per expression/camera/viewport and are no longer regenerated for colour/width
   changes; the existing screen-space path pipeline remains for compute curves.
+- The offscreen export takes `render_mode="gpu" | "cpu"` explicitly, matching the view
+  selector; it no longer reads a model property.
 
 ## 0.7.2 — 2026-11-18
 

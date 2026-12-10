@@ -142,9 +142,7 @@ def figure_for(
     if adjustable == "stretch":                   # independent scales: matplotlib's "auto"
         axes.set_aspect("auto")
     else:
-        aspect = plot.camera.aspect               # "auto" | number, same convention as ours
-        axes.set_aspect("auto" if isinstance(aspect, str) else float(aspect),
-                        adjustable=adjustable)
+        axes.set_aspect(float(plot.camera.aspect), adjustable=adjustable)
 
     if plot.axes_position == "zero":              # our axes through world (0,0), no box
         axes.spines["left"].set_position("zero")

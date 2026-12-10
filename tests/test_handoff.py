@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _plot(*, aspect: str | float = "auto", position: str = "zero") -> Plot:
+def _plot(*, aspect: float = 1.0, position: str = "zero") -> Plot:
     plot = Plot()
     plot.line_width = 2.0
     plot.camera.set_viewport(800.0, 600.0)

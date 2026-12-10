@@ -227,6 +227,33 @@ def _line_slope(image: QImage, hue: str = "blue") -> float:
     return abs(num / den)
 
 
+def test_render_mode_is_a_view_option(app: QApplication) -> None:
+    """The widget forwards the renderer to PlotView; it is not stored on the model."""
+    widget = MathPlotWidget("x")
+    assert widget.render_mode == "gpu"
+    widget.render_mode = "cpu"
+    assert widget.render_mode == "cpu"
+    with pytest.raises(ValueError, match="render_mode"):
+        widget.render_mode = "auto"
+    assert widget.render_mode == "cpu"
+    widget.close()
+
+
+def test_widget_export_inherits_its_render_mode(app: QApplication, tmp_path) -> None:
+    """The common screenshot/export path does not make the caller repeat render_mode."""
+    widget = MathPlotWidget("sin(x)", render_mode="cpu")
+    try:
+        image = widget.to_image(width=200, height=150)
+        assert image.size().width() == 200 and image.size().height() == 150
+        target = tmp_path / "widget.png"
+        widget.savefig(str(target), width=200, height=150)
+        assert target.exists() and target.stat().st_size > 0
+        with pytest.raises(ValueError, match="render_mode"):
+            widget.savefig(str(target), backend="matplotlib", render_mode="cpu")
+    finally:
+        widget.close()
+
+
 def test_fixed_aspect_is_not_distorted_by_the_widget_shape(app: QApplication) -> None:
     """With ``aspect=1`` a 45-degree line in world units is drawn at 45 degrees in pixels,
     whatever the widget's shape (that is the point of a fixed ratio)."""
@@ -241,10 +268,9 @@ def test_fixed_aspect_is_not_distorted_by_the_widget_shape(app: QApplication) ->
         plot.hide()
 
 
-def test_auto_aspect_distorts_as_before(app: QApplication) -> None:
-    """The default ``"auto"`` aspect keeps the old behaviour: the two scales stay independent
-    (the widget's shape decides), so the same line is not at 45 degrees."""
-    plot = MathPlotWidget("x")                      # aspect defaults to "auto"
+def test_default_aspect_draws_square_units(app: QApplication) -> None:
+    """The default aspect is 1.0: a 45-degree world line stays at 45 degrees at any size."""
+    plot = MathPlotWidget("x")                      # aspect defaults to 1.0
     _furniture_off(plot)
     plot.resize(640, 400)
     plot.show()
@@ -252,7 +278,7 @@ def test_auto_aspect_distorts_as_before(app: QApplication) -> None:
     _settle(app)
 
     slope = _line_slope(_grab(plot))
-    assert slope > 1.5, f"expected the stretched slope, got {slope:.2f}"
+    assert 0.8 < slope < 1.2, f"expected square units, got slope {slope:.2f}"
     plot.hide()
 
 

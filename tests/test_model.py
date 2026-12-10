@@ -105,17 +105,20 @@ def _size(camera: Camera, width: float = W, height: float = H) -> None:
     camera.set_viewport(width, height)
 
 
-def test_the_first_size_shows_the_home_view():
-    """The home is a *view* (the classic 12x4 window); the first size report turns it into
-    scales, whatever size that report is."""
+def test_the_first_size_shows_the_home_x_range_with_square_units():
+    """The home is the classic 12-wide view; the default aspect 1.0 expands y when the
+    widget is taller than the home's 3:1 ratio, and never crops x."""
     for width, height in ((900.0, 600.0), (450.0, 300.0), (1500.0, 700.0)):
         camera = Camera()
         camera.set_viewport(width, height)
         xlim, ylim = camera.xlim, camera.ylim
+        assert camera.aspect == 1.0
         assert (xlim.x(), xlim.y()) == pytest.approx((-6.0, 6.0))
-        assert (ylim.x(), ylim.y()) == pytest.approx((-2.0, 2.0))
+        assert (ylim.x(), ylim.y()) == pytest.approx(
+            (-height * camera.scale_x / 2.0, height * camera.scale_x / 2.0)
+        )
         assert camera.zoom == pytest.approx(12.0 / width)
-        assert camera.scale_y == pytest.approx(4.0 / height)
+        assert camera.scale_y == pytest.approx(camera.scale_x)
 
 
 def test_resize_keeps_the_scale_and_shows_more_canvas():
@@ -126,7 +129,7 @@ def test_resize_keeps_the_scale_and_shows_more_canvas():
     assert camera.zoom == zoom                      # nothing zooms while a splitter is dragged
     assert camera.scale_y == scale_y
     assert (camera.xlim.x(), camera.xlim.y()) == pytest.approx((-12.0, 12.0))
-    assert (camera.ylim.x(), camera.ylim.y()) == pytest.approx((-2.0, 2.0))
+    assert (camera.ylim.x(), camera.ylim.y()) == pytest.approx((-4.0, 4.0))
 
 
 def test_a_configured_camera_is_not_overridden_by_the_first_report():
@@ -233,7 +236,7 @@ def test_pan_pixels_is_one_to_one_with_the_cursor():
     camera.pan_pixels(-450.0, 300.0)                # half the width right, half the height down
     xlim, ylim = camera.xlim, camera.ylim
     assert (xlim.x(), xlim.y()) == pytest.approx((0.0, 12.0))   # content follows the cursor
-    assert (ylim.x(), ylim.y()) == pytest.approx((0.0, 4.0))
+    assert (ylim.x(), ylim.y()) == pytest.approx((0.0, 8.0))
 
 
 def test_toggles_and_zero_deltas_do_nothing():
@@ -269,30 +272,30 @@ def test_aspect_expands_and_never_crops():
     assert camera.scale_x == pytest.approx(camera.scale_y)      # square units
 
 
-def test_aspect_auto_keeps_the_current_shape():
-    """Switching to "auto" must not jump: the scales stay as they are and simply stop being
-    tied to a number, so a resize or a zoom keeps the ratio."""
+def test_aspect_is_numeric_and_rejects_strings():
+    """The aspect is always a positive number; the old ``"auto"`` mode is gone."""
     camera = Camera()
     _size(camera)
-    camera.aspect = 1.0
-    scales = (camera.scale_x, camera.scale_y)
-    camera.aspect = "auto"
-    assert (camera.scale_x, camera.scale_y) == pytest.approx(scales)
-    camera.zoom_by(120.0, 0.5, 0.5, W, H)
-    assert camera.scale_x / camera.scale_y == pytest.approx(1.0)
+    assert camera.aspect == 1.0
+    assert camera.scale_x == pytest.approx(camera.scale_y)
+    camera.aspect = 2.0
+    assert camera.scale_x / camera.scale_y == pytest.approx(2.0)
+    with pytest.raises(ValueError):
+        camera.aspect = "auto"
     with pytest.raises(ValueError):
         camera.aspect = "square"
+    assert camera.aspect == 2.0, "an invalid aspect must not change the current one"
 
 
 def test_xlim_and_ylim_move_the_camera_and_keep_the_ratio():
     camera = Camera()
     _size(camera)
-    camera.xlim = (-1.0, 1.0)                       # 6x closer: y follows by the same factor
+    camera.xlim = (-1.0, 1.0)                       # square units: y spans 600/900 of x
     assert (camera.xlim.x(), camera.xlim.y()) == pytest.approx((-1.0, 1.0))
-    assert (camera.ylim.x(), camera.ylim.y()) == pytest.approx((-2.0 / 6.0, 2.0 / 6.0))
-    camera.ylim = (-3.0, 3.0)                       # "auto": the y range is taken as asked
+    assert (camera.ylim.x(), camera.ylim.y()) == pytest.approx((-2.0 / 3.0, 2.0 / 3.0))
+    camera.ylim = (-3.0, 3.0)                       # the requested y range resizes x
     assert (camera.ylim.x(), camera.ylim.y()) == pytest.approx((-3.0, 3.0))
-    assert (camera.xlim.x(), camera.xlim.y()) == pytest.approx((-1.0, 1.0))
+    assert (camera.xlim.x(), camera.xlim.y()) == pytest.approx((-4.5, 4.5))
 
 
 def test_ticks_are_computed_once_and_only_change_with_the_tick_set():
@@ -340,10 +343,10 @@ def test_ticks_follow_the_view():
     _size(camera)
     ticks_x, ticks_y = camera.tick_values()
     assert [value for value, _ in ticks_x] == pytest.approx([-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0])
-    assert [label for _, label in ticks_y][:2] == ["-2.0", "-1.5"]
+    assert [label for _, label in ticks_y][:2] == ["-4", "-3"]
     camera.zoom_by(600.0, 0.5, 0.5, W, H)          # 5 notches in: the range shrinks
     assert camera.ticks_x[0][0] > -6.0
-    assert camera.ticks_y[-1][0] < 2.0
+    assert camera.ticks_y[-1][0] < 4.0
 
 
 def test_signals_fire_on_real_changes_only():
@@ -359,10 +362,10 @@ def test_signals_fire_on_real_changes_only():
     assert seen == {"view": 1, "ticks": 1, "aspect": 0}
     camera.zoom_by(120.0, 0.5, 0.5, W, H)
     assert seen == {"view": 2, "ticks": 2, "aspect": 0}
-    camera.aspect = 1.0
-    assert seen == {"view": 3, "ticks": 3, "aspect": 1}
-    camera.aspect = 1.0                              # idempotent
-    assert seen == {"view": 3, "ticks": 3, "aspect": 1}
+    camera.aspect = 2.0
+    assert seen == {"view": 4, "ticks": 3, "aspect": 1}
+    camera.aspect = 2.0                              # idempotent
+    assert seen == {"view": 4, "ticks": 3, "aspect": 1}
 
 
 def test_the_renderer_policy_is_capability_based_not_a_string_list():

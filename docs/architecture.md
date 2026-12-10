@@ -138,5 +138,5 @@ by the compute shader; it is not imported by the renderer.
 - The GUI thread never runs `qsb`; `Curve.program` is synchronous, the shaders are not.
 - A failed parse or bake never raises into QML: it lands in `curve.error` and
   `plot.plotError`, and the previous drawing stays.
-- A window that has no RHI backend uses `QT_QUICK_BACKEND=software` + `renderMode="cpu"`;
+- A window that has no RHI backend uses `QT_QUICK_BACKEND=software` + `PlotView.renderMode="cpu"`;
   the RHI item is not instantiated in that mode.

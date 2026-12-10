@@ -23,7 +23,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
 
 from .plot import Plot
-from .view import qml_component_path, register_qml_types
+from .view import normalise_render_mode, qml_component_path, register_qml_types
 
 # Valid QSG_RHI_BACKEND values (Qt 6); unset = Qt default (d3d11 on Windows)
 BACKENDS = ("d3d11", "d3d12", "vulkan", "metal", "opengl", "null")
@@ -88,12 +88,13 @@ def main(argv: list[str] | None = None) -> int:
         print("the command line needs the calculator extra: pip install 'qmlmathplot[calc]'",
               file=sys.stderr)
         return 1
+    render_mode = normalise_render_mode(args.render_mode)
     plot = Plot(program_source=SymPyProgramSource())
-    plot.renderMode = args.render_mode
-    if args.render_mode == "gpu":
+    if render_mode == "gpu":
         plot.sampleCount = args.msaa
     plot.add_curve(args.expression)
     root.setProperty("plot", plot)
+    root.setProperty("renderMode", render_mode)
 
     view.show()
     print(f"RHI backend: {view.graphicsApi()}  (QSG_RHI_BACKEND={os.environ.get('QSG_RHI_BACKEND', 'not set')})",

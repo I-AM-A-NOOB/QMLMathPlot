@@ -78,10 +78,10 @@ from qmlmathplot import Plot
 plot = Plot()                          # the canvas + its artists
 cam = plot.camera
 cam.centre = (0.0, 0.0)                # world coordinates at the middle of the view
-cam.zoom = 0.0133                      # world units per pixel (uniform)
-cam.aspect = "auto"                    # "auto" | 1.0 | 2.0 …  (units_x per units_y per pixel)
-cam.xlim = (-6.0, 6.0)                 # convenience view onto the camera; keeps the ratio
-cam.ylim = (-2.0, 2.0)
+cam.zoom = 0.0133                      # world units per pixel on x
+cam.aspect = 1.0                       # positive; x scale / y scale (1.0 = square units)
+cam.set_view(0.0, 0.0, 0.0133, 0.00667)   # both scales at once
+cam.xlim = (-6.0, 6.0)                 # assigning one axis re-derives the other
 
 plot.xlim, plot.ylim = (-6.0, 6.0), (-2.0, 2.0)     # same, forwarded for ergonomics
 plot.grid = True
@@ -145,7 +145,7 @@ mapping and keyboard focus.
 | | `title` | `QString` | `titleChanged` | text item |
 | `Camera` | `centre` | `QVector2D` | `viewChanged` | everything that reads the view |
 | | `zoom` | `double` (units/px) | `viewChanged` | idem |
-| | `aspect` | `QVariant` (`"auto"` or number) | `aspectChanged` | the effective zoom on one axis |
+| | `aspect` | `float` (default `1.0`) | `aspectChanged` | x scale / y scale |
 | | `xlim`, `ylim` | `QVector2D` | `viewChanged` | derived get/set onto the camera |
 | `Curve` | `expression` | `QString` | `expressionChanged` → `shadersChanged` | re-bake (cached), swap `.qsb` |
 | | `color`, `lineWidth` | `QColor`, `double` | `styleChanged` | shader uniforms |
@@ -263,14 +263,14 @@ vector route).
 
 ## 7. The camera, ticks and grid
 
-* `zoom` is uniform (world units per pixel) and `aspect` is the ratio of the x unit to the y
-  unit in pixels; together they give the two scales. `"auto"` means the scales are whatever
-  the widget's shape makes them — the shape then follows the widget.
+* `zoom` is the x scale (world units per pixel); `aspect` is the x scale divided by the y
+  scale. Together they give the two scales; `aspect` is always a positive number and defaults
+  to `1.0` (square units).
 * `xlim` / `ylim` are *derived* from the camera and the current size, and assigning them
   moves the camera. What an app reads is always what is on screen (the camera is the single
   source of truth, so no second hidden range exists).
-* With a numeric `aspect`, changing it **reduces the zoom if necessary so nothing that was
-  visible disappears** (expand, never crop) and keeps the centre.
+* Changing `aspect` **reduces the zoom if necessary so nothing that was visible disappears**
+  (expand, never crop) and keeps the centre.
 * Panning/zooming never touch the size; resizing never touches the camera. That is the whole
   reason the camera exists.
 * Tick *values* are computed in Python (`Camera.tick_values()` — nice-number algorithm, pure

@@ -89,7 +89,6 @@ class Plot(QObject):
     curvesChanged = Signal()
     programSourceChanged = Signal()
     plotErrorChanged = Signal()
-    renderModeChanged = Signal()
     sampleCountChanged = Signal()
     viewChanged = Signal()
     aspectChanged = Signal()  # forwarded from the camera (the forwarded `aspect`)
@@ -146,7 +145,6 @@ class Plot(QObject):
         super().__init__(parent)
         self._camera = Camera(self)
         self._theme = ""
-        self._render_mode = "gpu"
         self._program_source = program_source
         self._curves = CurveListModel(DEFAULT_COLOR_CYCLE, self.line_width, self,
                                       program_source=program_source)
@@ -166,22 +164,6 @@ class Plot(QObject):
         return self._camera
 
     camera: Camera = Property(Camera, _get_camera, notify=cameraChanged)
-
-    def _get_render_mode(self) -> str:
-        return self._render_mode
-
-    def _set_render_mode(self, value: object) -> None:
-        mode = str(value)
-        if mode not in ("gpu", "cpu"):
-            raise ValueError(f'renderMode must be "gpu" or "cpu", got {value!r}')
-        if mode == self._render_mode:
-            return
-        self._render_mode = mode
-        self.renderModeChanged.emit()
-
-    #: "gpu" (RHI) or "cpu" (QPainter paths, for platforms without a usable RHI backend).
-    renderMode: str = Property(str, _get_render_mode, _set_render_mode,
-                               notify=renderModeChanged)
 
     def _get_sample_count(self) -> int:
         return int(getattr(self, "_sample_count", 4))
@@ -352,7 +334,7 @@ class Plot(QObject):
     def _set_ylim(self, value: object) -> None:
         self._camera.ylim = value
 
-    def _get_aspect(self) -> str | float:
+    def _get_aspect(self) -> float:
         return self._camera.aspect
 
     def _set_aspect(self, value: object) -> None:
@@ -363,9 +345,7 @@ class Plot(QObject):
     ylim: QVector2D = Property("QVariant", _get_ylim, _set_ylim, notify=viewChanged)
     # `aspect` is forwarded too because a QML *binding* cannot reach through an object chain
     # (`plot.camera.aspect: 1.0` is rejected by QML), while a direct property binds fine.
-    aspect: str | float = Property(
-        "QVariant", _get_aspect, _set_aspect, notify=aspectChanged
-    )
+    aspect: float = Property(float, _get_aspect, _set_aspect, notify=aspectChanged)
 
     # "QVariant" for the expression so a sympy expression arrives *unconverted*: a `str` slot
     # would have PySide stringify it first, i.e. the very Expr -> str -> Expr round trip this
@@ -449,9 +429,15 @@ class Plot(QObject):
         dpi: float = 1.0,
         adjustable: str | None = None,
         transparent: bool = False,
+        render_mode: str = "gpu",
     ) -> QImage:
-        """Render this canvas region offscreen and return it (device pixels), see
-        ``docs/api-design.md`` §9. QML calls it with no arguments: the live view, its own size.
+        """Export this canvas region offscreen and return it (device pixels).
+
+        This is an **export**, not a live screenshot: it re-renders an offscreen QML view.
+        QML's ``grabToImage()`` is the screenshot API. QML calls this with no arguments to
+        export the live view at its own size; the model has no view renderer, so
+        ``render_mode`` is ``"gpu"`` (default) or ``"cpu"``. ``MathPlotWidget.to_image()``
+        forwards the widget's own mode.
         """
         from .export import render  # lazy: a pure-QML app never needs QtWidgets
 
@@ -464,6 +450,7 @@ class Plot(QObject):
             dpi=dpi,
             adjustable=adjustable,
             transparent=transparent,
+            render_mode=render_mode,
         )
 
     def to_matplotlib(

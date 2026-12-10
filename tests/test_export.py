@@ -157,6 +157,15 @@ def test_the_image_has_exactly_the_requested_device_size(app: QApplication) -> N
     assert plot.to_image(width=300, height=200, dpi=0.5).size() == QSize(150, 100)
 
 
+def test_export_can_choose_the_cpu_renderer(app: QApplication) -> None:
+    """The offscreen view receives the renderer choice explicitly, like PlotView."""
+    plot = _plot("sin(x)")
+    image = plot.to_image(width=300, height=200, render_mode="cpu")
+    assert _lit_rows(image), "the CPU renderer produced no curve in the export"
+    with pytest.raises(ValueError, match="render_mode"):
+        plot.to_image(width=100, height=100, render_mode="auto")
+
+
 def test_no_arguments_reproduces_the_live_view(app: QApplication) -> None:
     """The defaults are the live view: its own size, its centre, its scales."""
     plot = _plot("0.5 + 0*x")                                 # a horizontal line at y = 0.5
@@ -244,7 +253,7 @@ def test_box_draws_the_range_as_large_as_the_live_ratio_allows(app: QApplication
 
 def test_box_span_is_forced_when_the_other_axis_binds(app: QApplication) -> None:
     """The mirror case, locked so the difference is explicit: with the live ratio the other way
-    round (``aspect = 2``, the y unit twice the x unit in pixels — the default "auto" ratio at
+    round (``aspect = 2``, the y unit twice the x unit in pixels — the classic 12x4 ratio at
     the reference size), the same request must show x from -6 to 6.
 
     The requested y range (±1) fills the image height, and preserving the live ratio then fixes

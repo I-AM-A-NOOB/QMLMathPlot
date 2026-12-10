@@ -20,7 +20,17 @@ panels are several `Plot`s in a Qt layout — there is no figure, no axes box an
 - [docs/programs.md](docs/programs.md) — the `Program` wire format and writing a calculator/worker.
 - [docs/rendering.md](docs/rendering.md) — GPU vs CPU mode, software backends, limitations.
 - [docs/migration-0.7.md](docs/migration-0.7.md) — breaking changes from 0.5/0.6.
+- [docs/migration-0.8.md](docs/migration-0.8.md) — renderer moved to the view; numeric aspect.
 - [docs/zh-CN.md](docs/zh-CN.md) — 中文说明.
+
+## Breaking changes in 0.8
+
+- **The renderer is a view property.** `Plot.renderMode` / `Plot.renderModeChanged` are gone.
+  Set `PlotView.renderMode`, `MathPlotWidget(..., render_mode=...)`, `--render-mode`, or the
+  `render_mode=` keyword of `to_image()` / `savefig()`. The CPU path is unchanged.
+- **`aspect="auto"` is gone.** `Camera.aspect`, `Plot.aspect` and `MathPlotWidget.aspect` are
+  positive floats defaulting to `1.0` (square units). The default view is square; the home x
+  range stays 12 and y expands. See [docs/migration-0.8.md](docs/migration-0.8.md).
 
 ## Breaking changes in 0.7
 
@@ -42,12 +52,14 @@ panels are several `Plot`s in a Qt layout — there is no figure, no axes box an
   error on the curve (`plot.plotError` aggregates it).
 - **Removed:** `Figure`, `Axes`, `FigureCanvasQt`, `qmlmathplot.pyplot`, `Plot.to_sympy`,
   `Curve.expr`, `Plot.calculator`, the process client in the core.
-- **Render mode:** `Plot.renderMode` is `"gpu"` (default, RHI shaders) or `"cpu"` (QPainter
-  paths for platforms without a usable RHI backend). There is no runtime `"auto"` probe; a
-  GPU-limited deployment sets `plot.renderMode = "cpu"` (or `MathPlotWidget(..., render_mode="cpu")`)
-  and starts Qt Quick with `QT_QUICK_BACKEND=software` (before `QGuiApplication`). In cpu mode
-  the RHI item is not even instantiated, and a level set shows “implicit curves need the GPU
-  renderer” instead of a blank area.
+- **Render mode:** `PlotView.renderMode` is `"gpu"` (default, RHI shaders) or `"cpu"`
+  (QPainter paths for platforms without a usable RHI backend). It is a view decision, not
+  model state: `MathPlotWidget(..., render_mode="cpu")`, `qmlmathplot --render-mode cpu`, and
+  `plot.to_image(render_mode="cpu")` expose the same choice. There is no runtime `"auto"`
+  probe; a GPU-limited deployment also starts Qt Quick with
+  `QT_QUICK_BACKEND=software` (before `QGuiApplication`). In cpu mode the RHI item is not even
+  instantiated, and a level set shows “implicit curves need the GPU renderer” instead of a
+  blank area.
 - The matplotlib hand-off samples `Program.numpy`, so `[matplotlib]` no longer needs SymPy.
 
 ## Quick start
@@ -84,12 +96,13 @@ plot.add_curve(sp.diff(sp.sympify(curve.expression)), label="f'")   # needs the 
 ```
 
 `MathPlotWidget` keeps one curve's worth of convenience (`expression`, `error`,
-`line_width`, `curve_color`, `background_color`, `aspect`, `view_bounds()`,
-`reset_view()`, `zoom()`, `pan_pixels()`); everything else lives on the model behind it:
+`line_width`, `curve_color`, `background_color`, `aspect`, `render_mode`, `view_bounds()`,
+`reset_view()`, `zoom()`, `pan_pixels()`, `to_image()`, `savefig()`); everything else lives
+on the model behind it:
 
 ```python
 plot.plot.curves.add_curve("tan(x)", color="#ff8866", label="tan")   # a second curve
-plot.plot.camera.aspect = 1.0          # square units ("auto" by default)
+plot.plot.camera.aspect = 1.0          # square units (the default)
 plot.plot.grid = False
 plot.plot.theme = "ggplot"
 ```
@@ -262,13 +275,13 @@ export renders them like anything else.
 
 `Camera` stores three numbers that do not depend on the widget: `centre` (world coordinates in
 the middle of the view), `zoom` (world units per **logical** pixel on x) and `aspect` (the
-ratio of the y scale to the x scale). `xlim` / `ylim` are *derived* from them and the last
+x scale divided by the y scale). `xlim` / `ylim` are *derived* from them and the last
 reported size, so they always say what is on screen; assigning them moves the camera.
 
-- `aspect = "auto"` (the default) keeps the two scales independent: the widget's shape decides
-  how much canvas is visible, and neither axis is tied to the other. A number keeps the ratio
-  fixed (matplotlib's convention: `1.0` = square units, `2.0` = the y-unit twice as tall).
-  Setting it only ever **shows more** — the camera keeps its centre and expands, never crops.
+- `aspect` is a positive number and defaults to `1.0` (square units; a world circle is drawn
+  round). `2.0` makes a y-unit twice as tall in pixels as an x-unit, `0.5` makes it half as
+  tall. Setting it only ever **shows more** — the camera keeps its centre and expands, never
+  crops. There is no widget-shape (`"auto"`) mode.
 - **Resizing never zooms**: the scales are kept and the visible range follows the widget, so
   dragging a window edge or a splitter shows more or less canvas instead of scaling the curve.
 - `camera.reset()` returns to the home view (the classic 12 x 4 window, resolved for the
@@ -279,7 +292,7 @@ reported size, so they always say what is on screen; assigning them moves the ca
 ```python
 plot = MathPlotWidget("sin(1/x)", aspect=1.0,
                       program_source=SymPyProgramSource())  # square units
-plot.aspect = "auto"                              # back to following the widget's shape
+plot.aspect = 2.0                                 # a y-unit is twice as tall in pixels
 plot.plot.camera.zoom_by(120, 0.5, 0.5, w, h)     # one wheel notch, anchored at the centre
 ```
 
@@ -504,7 +517,7 @@ three import QtWidgets lazily, so a pure-QML host never loads it.
 | Render | `src/qmlmathplot/rhi.py` + `calc/ggb_compute.py` | `CurveRhiItem`: one `QQuickRhiItem` draws every curve in one pass; interval-supported 1-D curves run the GGB path state machine in a compute shader |
 | Path spec | `src/qmlmathplot/ggb_path.py` | The GGB path state machine (topology in, segments out), shared by the CPU sampler and the tests; no interval arithmetic |
 | Reference | `src/qmlmathplot/calc/ggb_reference.py` | test oracle: CPU sampler (`mpmath.iv`) feeding the shared state machine |
-| CPU fallback | `src/qmlmathplot/qml/CpuCurves.qml` + `pathcurve.py` | `plot.renderMode = "cpu"`: one QPainterPath per curve when RHI is unavailable (Qt Quick software backend) |
+| CPU fallback | `src/qmlmathplot/qml/CpuCurves.qml` + `pathcurve.py` | `view.renderMode = "cpu"`: one QPainterPath per curve when RHI is unavailable (Qt Quick software backend) |
 | Plot | `src/qmlmathplot/plot.py` | `Plot`: the camera, the curves and the styling the view binds to |
 | View | `src/qmlmathplot/qml/PlotView.qml` (+ `PlotCurves.qml`, `PlotFurniture.qml`, `PlotInput.qml`, `view.py`) | composition: model injection, camera mapping and keyboard focus; curves, furniture and pointer input live in the three child components (one `QQuickRhiItem` pass for all curves) |
 | Themes | `src/qmlmathplot/themes.py` + `themes/` | the vendored Matplotlib style sheets, resolved onto the `Plot`'s properties |

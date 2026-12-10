@@ -76,7 +76,7 @@ QtWidgets：`MathPlotWidget("sin(x)", program_source=SymPyProgramSource())`。
 ### `Plot`
 
 - 构造：`Plot(parent=None, *, program_source=None)`。
-- 属性：`program_source`（Python 属性）、`renderMode`（`"gpu"`/`"cpu"`）、`plotError`、
+- 属性：`program_source`（Python 属性）、`plotError`、
   `camera`、`curves`、`annotations`、`guides`、`xlim`/`ylim`/`aspect`、`theme`、
   `available_themes`，以及样式属性（`background`、`grid*`、`axis*`、`tick*`、`title*`、
   `legend*`、`line_width`、`color_cycle` 等）。
@@ -106,12 +106,14 @@ QtWidgets：`MathPlotWidget("sin(x)", program_source=SymPyProgramSource())`。
 
 ```python
 MathPlotWidget(expression="sin(x)", parent=None, *, plot=None, line_width=None,
-               curve_color=None, background_color=None, aspect="auto",
+               curve_color=None, background_color=None, aspect=1.0,
                program_source=None, render_mode="gpu")
 ```
 
 便利属性/方法：`expression`、`error`、`line_width`、`curve_color`、`background_color`、
-`aspect`、`view_bounds()`、`reset_view()`、`zoom()`、`pan_pixels()`。
+`aspect`、`render_mode`、`view_bounds()`、`reset_view()`、`zoom()`、`pan_pixels()`、
+`to_image()`、`savefig()`。`to_image`/`savefig` 的 Qt 后端默认继承 `render_mode`；
+实时截屏用 `grabFramebuffer()` 或 QML 的 `grabToImage()`。
 
 ## 5. ProgramSource 与外部 worker
 
@@ -138,7 +140,7 @@ plot.add_program(program)
 
 ## 6. 渲染模式
 
-`Plot.renderMode`（QML 的 `PlotView.renderMode` 跟随）：
+`PlotView.renderMode`（视图级；`Plot` 不再有渲染器属性）：
 
 | 值 | 行为 |
 |---|---|
@@ -150,7 +152,9 @@ GPU 受限平台：
 ```python
 import os
 os.environ["QT_QUICK_BACKEND"] = "software"   # 必须在 QGuiApplication 之前
-plot.renderMode = "cpu"
+# QML: PlotView { plot: plot; renderMode: "cpu" }
+# QtWidgets: MathPlotWidget(..., render_mode="cpu")
+# 导出: plot.to_image(render_mode="cpu")
 ```
 
 或 `qmlmathplot --software "sin(x)"`（等价于软件场景图 + cpu 模式）。
@@ -166,7 +170,9 @@ CPU 模式覆盖：
 | 家具/legend/标注/输入 | ✅（QML，与渲染器无关） |
 | 多曲线 pan | ⚠️ GUI 线程逐帧采样，单曲线一次相机变化约 1–7 ms |
 
-导出（`to_image` / `savefig`）沿用 `plot.renderMode`；CPU 模式下由 QPainter 绘制。
+`Plot.to_image` / `Plot.savefig` 使用显式 `render_mode`（默认 `"gpu"`）；
+`MathPlotWidget.to_image()` / `savefig()` 继承控件的 `render_mode`。
+实时截屏用 `grabFramebuffer()` 或 QML 的 `grabToImage()`。
 GPU 路径的首帧 pipeline 创建仍在渲染线程（QRhi 限制，约 0.3–1.2 s），qsb 已预烘焙。
 
 ## 7. `examples/explorer_qtquick.py` 设计说明
@@ -196,7 +202,7 @@ GPU 路径的首帧 pipeline 创建仍在渲染线程（QRhi 限制，约 0.3–
 | `Plot.calculator` / `qmlmathplot.client` | 删除；worker 产出 `Program` + `add_program` |
 | 构造即同步烘焙 | `Program` 同步，qsb 异步 |
 | `Curve.expr` / `Plot.to_sympy` | 删除；用 `curve.program`，matplotlib 采样 `Program.numpy` |
-| `cpuRenderer: true` | `renderMode: "cpu"`（或 `Plot.renderMode`、`render_mode=`、`--render-mode`） |
+| `cpuRenderer: true` | `renderMode: "cpu"`（`PlotView` / `render_mode=` / `--render-mode`） |
 | `PlotView` 的 `defaultExpression` | 删除；QML 自建 `Plot` 无 source，由宿主注入模型 |
 | `import QmlMathPlot 1.0` | `QmlMathPlot 2.0` |
 | `Figure`/`Axes`/`pyplot` | 已删除（0.6 起） |

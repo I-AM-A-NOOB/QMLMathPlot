@@ -179,8 +179,10 @@ def _render(plot: Plot, app: QGuiApplication,
     camera = plot.camera
     camera.set_viewport(float(WIDTH), float(HEIGHT))
     if xlim is not None and ylim is not None:
-        camera.xlim = xlim
-        camera.ylim = ylim
+        # Both axes at once: assigning xlim then ylim would re-derive the other axis under
+        # the fixed aspect and move the requested region.
+        camera.set_view(0.5 * (xlim[0] + xlim[1]), 0.5 * (ylim[0] + ylim[1]),
+                        (xlim[1] - xlim[0]) / WIDTH, (ylim[1] - ylim[0]) / HEIGHT)
     else:
         camera.set_view(0.0, 0.0, SPAN / WIDTH, SPAN / HEIGHT)   # square units: a circle is round
     for _ in range(20):

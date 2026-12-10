@@ -24,13 +24,14 @@ The widget keeps one curve's worth of convenience (``expression``, ``line_width`
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QImage
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from .curve import DEFAULT_COLOR, Curve
 from .plot import Plot
 from .protocol import ProgramSource
-from .view import qml_component_path, register_qml_types
+from .view import normalise_render_mode, qml_component_path, register_qml_types
 
 __all__ = ["MathPlotWidget"]
 
@@ -44,7 +45,7 @@ class MathPlotWidget(QWidget):
     :param line_width: line width (logical pixels); None keeps the plot's own default
     :param curve_color: curve color (``#rrggbb``); None keeps the plot's own default
     :param background_color: background color (``#rrggbb``); None keeps the plot's own default
-    :param aspect: ``"auto"`` (default) or the ratio of the y scale to the x scale
+    :param aspect: the x scale divided by the y scale (default ``1.0``: square units)
     :param sample_count: MSAA samples for the GPU render target (1, 2, 4 or 8); None keeps
         the plot's default (4)
 
@@ -64,7 +65,7 @@ class MathPlotWidget(QWidget):
         line_width: float | None = None,
         curve_color: str | None = None,
         background_color: str | None = None,
-        aspect: str | float = "auto",
+        aspect: float = 1.0,
         program_source: ProgramSource | None = None,
         render_mode: str = "gpu",
         sample_count: int | None = None,
@@ -75,6 +76,7 @@ class MathPlotWidget(QWidget):
         if not isinstance(QApplication.instance(), QApplication):
             raise RuntimeError("please create a QApplication first — QQuickWidget needs QtWidgets")
         super().__init__(parent)
+        self._render_mode = normalise_render_mode(render_mode)
         register_qml_types()
 
         self._quick = QQuickWidget(self)
@@ -100,7 +102,6 @@ class MathPlotWidget(QWidget):
             self._plot = Plot(self, program_source=program_source)
         else:
             self._plot = Plot(self)
-        self._plot.renderMode = render_mode
         if sample_count is not None:
             self._plot.sampleCount = sample_count
         if background_color is not None:
@@ -116,6 +117,7 @@ class MathPlotWidget(QWidget):
         elif len(self._plot.curves):
             self._set_curve(self._plot.curves.at(0))
         self._root.setProperty("plot", self._plot)
+        self._root.setProperty("renderMode", self._render_mode)
         self.aspect = aspect
 
         box = QVBoxLayout(self)
@@ -201,14 +203,51 @@ class MathPlotWidget(QWidget):
         self._plot.background = value
 
     @property
-    def aspect(self) -> str | float:
-        """``"auto"`` (default) lets the shape follow the widget's aspect ratio; a number
-        keeps the ratio of the y scale to the x scale fixed (``1.0`` = square units)."""
+    def aspect(self) -> float:
+        """The x scale divided by the y scale (``1.0`` = square units)."""
         return self._plot.camera.aspect
 
     @aspect.setter
-    def aspect(self, value: str | float) -> None:
+    def aspect(self, value: float) -> None:
         self._plot.camera.aspect = value
+
+    @property
+    def render_mode(self) -> str:
+        """``"gpu"`` (default, RHI) or ``"cpu"`` (QPainter paths)."""
+        return self._render_mode
+
+    @render_mode.setter
+    def render_mode(self, value: str) -> None:
+        mode = normalise_render_mode(value)
+        if mode == self._render_mode:
+            return
+        self._render_mode = mode
+        self._root.setProperty("renderMode", mode)
+
+    # ------------------------------------------------------------------ Export
+    def to_image(self, **kwargs: object) -> QImage:
+        """Export the widget's current view, using the widget's renderer by default.
+
+        This is the convenience wrapper around :meth:`Plot.to_image`: it keeps the live
+        camera/size and fills in ``render_mode`` from this widget, so a CPU widget exports
+        through QPainter without the caller repeating the mode. An explicit ``render_mode``
+        still wins. A live screen grab is ``QQuickWidget.grabFramebuffer()`` / QML's
+        ``grabToImage()``; this method re-renders offscreen for a deterministic image.
+        """
+        kwargs.setdefault("render_mode", self.render_mode)
+        return self._plot.to_image(**kwargs)
+
+    def savefig(self, path: str, *, backend: str = "qt", **kwargs: object) -> None:
+        """Write the widget's view to ``path``; see :meth:`Plot.savefig`.
+
+        The Qt backend inherits this widget's ``render_mode``; the matplotlib backend has no
+        renderer choice, so ``render_mode`` is rejected there.
+        """
+        if backend != "qt" and "render_mode" in kwargs:
+            raise ValueError("render_mode applies only to backend='qt'")
+        if backend == "qt":
+            kwargs.setdefault("render_mode", self.render_mode)
+        self._plot.savefig(path, backend=backend, **kwargs)
 
     # ------------------------------------------------------------------ View
     def view_bounds(self) -> tuple[float, float, float, float]:
