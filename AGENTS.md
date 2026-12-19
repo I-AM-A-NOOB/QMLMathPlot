@@ -1560,3 +1560,12 @@ the full step budget in both directions plus both windows.
     `camera.set_view(cx, cy, sx, sy)` when both ranges matter; `test_render_smoke.py` and
     `test_implicit.py` were pinned that way. The implicit/pole render tests are pixel tests of
     the classic 12x4 view, not of the default aspect.
+
+82. **GeoGebra notice dates are maintained by `tools/check_notices.py`.** Run
+    `python tools/check_notices.py --update --date YYYY-MM-DD` before committing a release
+    and `--check` before publishing; the publish workflow runs `--check` before lint/tests.
+    The script updates/validates every derived file's `modified YYYY-MM-DD` header, the
+    `THIRD_PARTY_NOTICES.md` "Latest modification" line, and `license-files` in
+    `pyproject.toml`. EUPL 1.2 Article 5 wants the modification notice and date on the
+    derivative itself; a "see Git history" pointer is not a substitute (the wheel/sdist has
+    no `.git`). Use the date of the latest modification, not the first GeoGebra import.

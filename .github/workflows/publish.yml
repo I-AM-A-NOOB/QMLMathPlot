@@ -67,6 +67,9 @@ jobs:
       - name: Install
         run: uv sync --group dev
 
+      - name: Verify GeoGebra notices
+        run: uv run python tools/check_notices.py --check
+
       - name: Lint
         run: uv run ruff check src tests examples
 

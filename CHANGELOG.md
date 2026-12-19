@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- GeoGebra-derived files now carry an exact modification date; `tools/check_notices.py`
+  validates/updates the attribution headers, the central notice, and `pyproject.toml`
+  `license-files`. The publish workflow runs the check before building.
+
 ## 0.8.1 — 2026-12-19
 
 ### Fixed

@@ -794,11 +794,14 @@ measurement that settled each one). The Qt/packaging ones that shaped the code:
 
 ## Releasing
 
-1. Bump `version` in `pyproject.toml` and commit.
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. `.github/workflows/publish.yml` then runs the non-GUI test suite, builds the sdist and wheel
-   with `uv build`, and uploads them to PyPI. The tag must match `pyproject.toml` or the run
-   fails before anything is published.
+1. Update the GeoGebra modification dates (and verify the notices):
+   `uv run python tools/check_notices.py --update --date YYYY-MM-DD` then
+   `uv run python tools/check_notices.py --check`.
+2. Bump `version` in `pyproject.toml`, fill the CHANGELOG, and commit.
+3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+4. `.github/workflows/publish.yml` then verifies the notices, runs the non-GUI test suite,
+   builds the sdist and wheel with `uv build`, and uploads them to PyPI. The tag must match
+   `pyproject.toml` or the run fails before anything is published.
 
 Authentication is PyPI's **trusted publishing** (OIDC) — no API token, no repository secret.
 Configure it once at <https://pypi.org/manage/account/publishing/> (and the same on

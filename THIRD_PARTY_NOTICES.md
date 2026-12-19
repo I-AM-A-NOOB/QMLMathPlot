@@ -53,7 +53,9 @@ The upstream files carry the following notice (retained verbatim below):
 
 The files listed above were translated, ported and modified by QMLMathPlot contributors in
 2026. Each derived source file carries a prominent notice stating that it was modified and
-the year of modification, as required by EUPL-1.2 Article 5 (Attribution right).
+the date of modification, as required by EUPL-1.2 Article 5 (Attribution right).
+
+Latest modification: 2026-12-19.
 
 This project is distributed under **GPL-3.0-only**. GNU GPL v3 is a Compatible Licence in
 the EUPL-1.2 Appendix; under EUPL-1.2 Article 5 (Compatibility clause), a derivative based
