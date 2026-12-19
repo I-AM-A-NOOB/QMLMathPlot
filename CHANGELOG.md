@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 — 2026-12-19
 
 ### Changed
 - Build with `uv_build>=0.14`; source distributions now use PAX/POSIX tar headers instead of
