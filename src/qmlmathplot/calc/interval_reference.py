@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: GeoGebra GmbH
+# SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
+# SPDX-License-Identifier: GPL-3.0-only
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified in 2026.
+# Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
+# LICENSES/EUPL-1.2.txt.
 """Python reference for the current ``interval_lib.glsl`` semantics.
 
 This mirrors the production GLSL library (not GGB's full ``IntervalSet`` yet). It exists to

@@ -1,5 +1,11 @@
 # GGB oracle harness (temporary)
 
+The harness and the fixtures it produces are test-only. GeoGebra is Copyright (c)
+GeoGebra GmbH and its test APIs are covered by the EUPL-1.2; see
+[`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) and
+[`LICENSES/EUPL-1.2.txt`](../../LICENSES/EUPL-1.2.txt). Do not ship GeoGebra itself
+with this project.
+
 `GgbOracleTest.java` generates the semantic fixtures in
 `tests/fixtures/ggb_oracle/` from the real GeoGebra interval path. It must be run
 inside the GeoGebra source tree; never keep this file in that tree.

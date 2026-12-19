@@ -1,6 +1,9 @@
-# SPDX-FileCopyrightText: 2007-2026 GeoGebra GmbH
+# SPDX-FileCopyrightText: GeoGebra GmbH
+# SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
-# Portions derived from GeoGebra (EUPL-1.2); see THIRD_PARTY_NOTICES.md.
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified in 2026.
+# Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
+# LICENSES/EUPL-1.2.txt.
 """GLSL generation for the sequential GPU port of GGB's interval path.
 
 One compute invocation walks the screen columns in order, evaluates ``FI`` (the interval of

@@ -829,4 +829,5 @@ platform does not change what is published. The GUI tests stay a developer-machi
 **GPL-3.0-only** — see [`LICENSE`](LICENSE). The interval path and the shader generators are
 translated from GeoGebra's EUPL-1.2 code; the attribution and the EUPL text are in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
-[`LICENSES/EUPL-1.2.txt`](LICENSES/EUPL-1.2.txt).
+[`LICENSES/EUPL-1.2.txt`](LICENSES/EUPL-1.2.txt). Both are shipped in the wheel/sdist; each
+derived source file carries an SPDX and modification notice.

@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: GeoGebra GmbH
+// SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Portions derived from GeoGebra, licensed under the EUPL-1.2; modified in 2026.
+// Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
+// LICENSES/EUPL-1.2.txt.
 
 struct IVal { float lo; float hi; int kind; };
 #define IK_EMPTY 0

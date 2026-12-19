@@ -1,6 +1,9 @@
-# SPDX-FileCopyrightText: 2007-2026 GeoGebra GmbH
+# SPDX-FileCopyrightText: GeoGebra GmbH
+# SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
-# Portions derived from GeoGebra (EUPL-1.2); see THIRD_PARTY_NOTICES.md.
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified in 2026.
+# Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
+# LICENSES/EUPL-1.2.txt.
 """GeoGebra's interval path as a state machine over column topologies.
 
 This is the semantic core of ``org.geogebra.common.euclidian.plot.interval``:

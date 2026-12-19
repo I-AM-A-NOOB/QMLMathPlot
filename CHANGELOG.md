@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1 — 2026-12-19
+
+### Fixed
+- Completed the GeoGebra attribution and licence notices: corrected the derived-file paths,
+  added SPDX and modification notices to every ported source/shader, retained the upstream
+  GeoGebra notice verbatim, and documented the oracle harness/test fixtures.
+- `THIRD_PARTY_NOTICES.md` is now listed in `license-files` and ships in the wheel/sdist
+  alongside `LICENSE` and `LICENSES/EUPL-1.2.txt`.
+
 ## 0.8.0 — 2026-12-10
 
 ### Breaking

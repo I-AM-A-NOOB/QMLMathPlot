@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Test harness for GeoGebra oracle fixtures; not part of the installed package.
+ * It uses GeoGebra's test APIs (GeoGebra GmbH, EUPL-1.2); see THIRD_PARTY_NOTICES.md.
+ * Copy it into a GeoGebra checkout only to regenerate fixtures, then remove it.
+ */
 package org.geogebra.common.euclidian.plot.interval;
 
 import java.io.IOException;

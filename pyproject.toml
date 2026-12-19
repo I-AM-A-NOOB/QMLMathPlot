@@ -1,10 +1,10 @@
 [project]
 name = "qmlmathplot"
-version = "0.8.0"
+version = "0.8.1"
 description = "Embeddable function plotter for Qt Quick / QtWidgets (implicit per-pixel drawing, MVVM)"
 readme = "README.md"
 license = "GPL-3.0-only"
-license-files = ["LICENSE", "LICENSES/EUPL-1.2.txt"]
+license-files = ["LICENSE", "LICENSES/EUPL-1.2.txt", "THIRD_PARTY_NOTICES.md"]
 authors = [
     { name = "I-AM-A-NOOB", email = "suzc08@outlook.com" }
 ]
