@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Changed
+- Build with `uv_build>=0.14`; source distributions now use PAX/POSIX tar headers instead of
+  GNU headers, as required by PyPI. The publish workflow checks the built sdist with
+  `tools/check_sdist.py`.
 - GeoGebra-derived files now carry an exact modification date; `tools/check_notices.py`
   validates/updates the attribution headers, the central notice, and `pyproject.toml`
   `license-files`. The publish workflow runs the check before building.

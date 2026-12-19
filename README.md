@@ -800,8 +800,9 @@ measurement that settled each one). The Qt/packaging ones that shaped the code:
 2. Bump `version` in `pyproject.toml`, fill the CHANGELOG, and commit.
 3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
 4. `.github/workflows/publish.yml` then verifies the notices, runs the non-GUI test suite,
-   builds the sdist and wheel with `uv build`, and uploads them to PyPI. The tag must match
-   `pyproject.toml` or the run fails before anything is published.
+   builds the sdist and wheel with `uv build`, verifies the sdist uses PAX/POSIX tar headers
+   (PyPI requirement), and uploads them to PyPI. The tag must match `pyproject.toml` or the
+   run fails before anything is published.
 
 Authentication is PyPI's **trusted publishing** (OIDC) — no API token, no repository secret.
 Configure it once at <https://pypi.org/manage/account/publishing/> (and the same on

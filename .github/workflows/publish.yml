@@ -82,6 +82,10 @@ jobs:
       - name: Build sdist and wheel
         run: uv build
 
+      - name: Verify sdist uses PAX tar headers
+        shell: bash
+        run: uv run python tools/check_sdist.py dist/*.tar.gz
+
       - name: Show what will be uploaded
         shell: bash
         run: ls -l dist/
