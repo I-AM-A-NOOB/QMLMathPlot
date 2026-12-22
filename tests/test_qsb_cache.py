@@ -8,9 +8,8 @@ import time
 from pathlib import Path
 
 import pytest
+import qmlmathplot_core.qsb as qsb
 import sympy as sp
-
-import qmlmathplot.qsb as qsb
 from qmlmathplot.calc import model
 
 X = sp.Symbol("x")

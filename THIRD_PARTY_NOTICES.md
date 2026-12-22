@@ -10,16 +10,16 @@ European Union Public Licence v. 1.2, reproduced in
 Parts of QMLMathPlot are a Python/GLSL translation and port of GeoGebra's interval plotting
 code. The derived files are:
 
-- `src/qmlmathplot/ggb_path.py`
-- `src/qmlmathplot/curveplotter.py`
-- `src/qmlmathplot/calc/interval.py`
-- `src/qmlmathplot/calc/interval_reference.py`
-- `src/qmlmathplot/calc/ggb_eligibility.py`
-- `src/qmlmathplot/calc/ggb_compute.py`
-- `src/qmlmathplot/calc/ggb_reference.py`
-- `src/qmlmathplot/shaders/interval_lib.glsl`
-- `src/qmlmathplot/shaders/path_state.glsl`
-- `src/qmlmathplot/shaders/interval_path.comp`
+- `packages/qmlmathplot/src/qmlmathplot/ggb_path.py`
+- `packages/qmlmathplot/src/qmlmathplot/curveplotter.py`
+- `packages/qmlmathplot/src/qmlmathplot/calc/interval.py`
+- `packages/qmlmathplot/src/qmlmathplot/calc/interval_reference.py`
+- `packages/qmlmathplot/src/qmlmathplot/calc/ggb_eligibility.py`
+- `packages/qmlmathplot/src/qmlmathplot/calc/ggb_compute.py`
+- `packages/qmlmathplot/src/qmlmathplot/calc/ggb_reference.py`
+- `packages/qmlmathplot/src/qmlmathplot/shaders/interval_lib.glsl`
+- `packages/qmlmathplot/src/qmlmathplot/shaders/path_state.glsl`
+- `packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp`
 
 Relevant upstream areas include:
 

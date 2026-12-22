@@ -6,6 +6,21 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 
+[manifest]
+members = [
+    "qmlmathplot",
+    "qmlmathplot-core",
+    "qmlmathplot3d",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "matplotlib", specifier = ">=3.8" },
+    { name = "pytest", specifier = ">=9.1.1" },
+    { name = "ruff", specifier = ">=0.9" },
+    { name = "sympy", specifier = ">=1.14" },
+]
+
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -866,11 +881,12 @@ wheels = [
 [[package]]
 name = "qmlmathplot"
 version = "0.8.2"
-source = { editable = "." }
+source = { editable = "packages/qmlmathplot" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyside6" },
+    { name = "qmlmathplot-core" },
 ]
 
 [package.optional-dependencies]
@@ -884,31 +900,53 @@ mpl = [
     { name = "matplotlib" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "matplotlib" },
-    { name = "pytest" },
-    { name = "ruff" },
-    { name = "sympy" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "matplotlib", marker = "extra == 'matplotlib'", specifier = ">=3.8" },
     { name = "matplotlib", marker = "extra == 'mpl'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pyside6", specifier = ">=6.12" },
+    { name = "qmlmathplot-core", editable = "packages/qmlmathplot-core" },
     { name = "sympy", marker = "extra == 'calc'", specifier = ">=1.14" },
 ]
 provides-extras = ["calc", "matplotlib", "mpl"]
 
-[package.metadata.requires-dev]
-dev = [
-    { name = "matplotlib", specifier = ">=3.8" },
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.9" },
-    { name = "sympy", specifier = ">=1.14" },
+[[package]]
+name = "qmlmathplot-core"
+version = "0.1.0"
+source = { editable = "packages/qmlmathplot-core" }
+dependencies = [
+    { name = "pyside6" },
 ]
+
+[package.metadata]
+requires-dist = [{ name = "pyside6", specifier = ">=6.12" }]
+
+[[package]]
+name = "qmlmathplot3d"
+version = "0.1.0"
+source = { editable = "packages/qmlmathplot3d" }
+dependencies = [
+    { name = "pyside6" },
+    { name = "qmlmathplot-core" },
+]
+
+[package.optional-dependencies]
+calc = [
+    { name = "sympy" },
+]
+matplotlib = [
+    { name = "matplotlib" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "matplotlib", marker = "extra == 'matplotlib'", specifier = ">=3.8" },
+    { name = "pyside6", specifier = ">=6.12" },
+    { name = "qmlmathplot-core", editable = "packages/qmlmathplot-core" },
+    { name = "sympy", marker = "extra == 'calc'", specifier = ">=1.14" },
+]
+provides-extras = ["calc", "matplotlib"]
 
 [[package]]
 name = "ruff"

@@ -1,0 +1,13 @@
+[project]
+name = "qmlmathplot-core"
+version = "0.1.0"
+description = "Shared QSB/shader runtime for QMLMathPlot and QMLMathPlot3D"
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "LICENSES/EUPL-1.2.txt", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.12",
+]
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"

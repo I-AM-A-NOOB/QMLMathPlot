@@ -32,8 +32,8 @@ def test_update_rewrites_every_derived_date(tmp_path: Path) -> None:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    for relative in (*module.DERIVED_FILES, module.NOTICE, module.LICENSE,
-                     module.EUPL, "pyproject.toml"):
+    for relative in (*module.DERIVED_FILES, *module.NOTICE_COPIES, module.LICENSE,
+                     module.EUPL, *module.PACKAGE_LICENSES, module.PYPROJECT):
         source = ROOT / relative
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)

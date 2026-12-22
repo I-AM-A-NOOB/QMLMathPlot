@@ -11,7 +11,6 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQuick import QQuickView
-
 from qmlmathplot import Plot, qml_component_path
 from qmlmathplot.rhi import CurveRhiItem
 
@@ -179,8 +178,10 @@ app.processEvents()
 view.close()
 """
     env = os.environ.copy()
-    src = str(Path(__file__).resolve().parents[1] / "src")
-    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    root = Path(__file__).resolve().parents[1]
+    src = str(root / "packages" / "qmlmathplot" / "src")
+    core = str(root / "packages" / "qmlmathplot-core" / "src")
+    env["PYTHONPATH"] = src + os.pathsep + core + os.pathsep + env.get("PYTHONPATH", "")
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=Path(__file__).resolve().parents[1],

@@ -25,20 +25,27 @@ ROOT = Path(__file__).resolve().parent.parent
 #: Files that contain translated/ported GeoGebra code. Keep in sync with
 #: ``THIRD_PARTY_NOTICES.md`` (the check verifies both directions).
 DERIVED_FILES = (
-    "src/qmlmathplot/ggb_path.py",
-    "src/qmlmathplot/curveplotter.py",
-    "src/qmlmathplot/calc/interval.py",
-    "src/qmlmathplot/calc/interval_reference.py",
-    "src/qmlmathplot/calc/ggb_eligibility.py",
-    "src/qmlmathplot/calc/ggb_compute.py",
-    "src/qmlmathplot/calc/ggb_reference.py",
-    "src/qmlmathplot/shaders/interval_lib.glsl",
-    "src/qmlmathplot/shaders/path_state.glsl",
-    "src/qmlmathplot/shaders/interval_path.comp",
+    "packages/qmlmathplot/src/qmlmathplot/ggb_path.py",
+    "packages/qmlmathplot/src/qmlmathplot/curveplotter.py",
+    "packages/qmlmathplot/src/qmlmathplot/calc/interval.py",
+    "packages/qmlmathplot/src/qmlmathplot/calc/interval_reference.py",
+    "packages/qmlmathplot/src/qmlmathplot/calc/ggb_eligibility.py",
+    "packages/qmlmathplot/src/qmlmathplot/calc/ggb_compute.py",
+    "packages/qmlmathplot/src/qmlmathplot/calc/ggb_reference.py",
+    "packages/qmlmathplot/src/qmlmathplot/shaders/interval_lib.glsl",
+    "packages/qmlmathplot/src/qmlmathplot/shaders/path_state.glsl",
+    "packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp",
 )
 NOTICE = "THIRD_PARTY_NOTICES.md"
+NOTICE_COPIES = (NOTICE, "packages/qmlmathplot/THIRD_PARTY_NOTICES.md")
 LICENSE = "LICENSE"
 EUPL = "LICENSES/EUPL-1.2.txt"
+PACKAGE_LICENSES = tuple(
+    f"packages/{package}/{relative}"
+    for package in ("qmlmathplot", "qmlmathplot-core", "qmlmathplot3d")
+    for relative in (LICENSE, EUPL)
+)
+PYPROJECT = "packages/qmlmathplot/pyproject.toml"
 DATE_RE = re.compile(r"\bmodified (?:in )?\d{4}(?:-\d{2}-\d{2})?\b")
 MODIFIED_RE = re.compile(r"\bmodified (\d{4}-\d{2}-\d{2})\b")
 LATEST_RE = re.compile(r"(?m)^Latest modification: \d{4}-\d{2}-\d{2}\.$")
@@ -70,6 +77,18 @@ def _check(root: Path) -> list[str]:
             errors.append(f"missing required file: {relative}")
     notice_path = root / NOTICE
     notice = notice_path.read_text(encoding="utf-8") if notice_path.is_file() else ""
+    for relative in NOTICE_COPIES[1:]:
+        if not (root / relative).is_file():
+            errors.append(f"missing notice copy: {relative}")
+        elif (root / relative).read_text(encoding="utf-8") != notice:
+            errors.append(f"{relative} differs from {NOTICE}")
+    for relative in PACKAGE_LICENSES:
+        canonical = root / (LICENSE if relative.endswith("LICENSE") else EUPL)
+        target = root / relative
+        if not target.is_file():
+            errors.append(f"missing packaged licence copy: {relative}")
+        elif canonical.is_file() and target.read_bytes() != canonical.read_bytes():
+            errors.append(f"{relative} differs from the root licence file")
     for relative in DERIVED_FILES:
         if not (root / relative).is_file():
             errors.append(f"missing derived file: {relative}")
@@ -118,18 +137,18 @@ def _check(root: Path) -> list[str]:
             f"({max(dates)})"
         )
 
-    pyproject = root / "pyproject.toml"
+    pyproject = root / PYPROJECT
     if pyproject.is_file():
         try:
             project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
             license_files = project.get("license-files", [])
             for required in (LICENSE, EUPL, NOTICE):
                 if required not in license_files:
-                    errors.append(f"pyproject.toml license-files is missing {required}")
+                    errors.append(f"{PYPROJECT} license-files is missing {required}")
         except (KeyError, tomllib.TOMLDecodeError) as exc:
-            errors.append(f"cannot read pyproject license-files: {exc}")
+            errors.append(f"cannot read {PYPROJECT} license-files: {exc}")
     else:
-        errors.append("missing pyproject.toml")
+        errors.append(f"missing {PYPROJECT}")
     return errors
 
 
@@ -144,15 +163,16 @@ def _update(root: Path, date: str) -> None:
         if count != 1:
             raise SystemExit(f"{relative}: expected one 'modified ...' notice")
         _write(path, updated)
-    notice_path = root / NOTICE
-    if not notice_path.is_file():
-        raise SystemExit(f"missing {NOTICE}")
-    notice = _read(notice_path)
-    if LATEST_RE.search(notice):
-        notice = LATEST_RE.sub(f"Latest modification: {date}.", notice, count=1)
-    else:
-        raise SystemExit(f"{NOTICE}: missing 'Latest modification: YYYY-MM-DD.'")
-    _write(notice_path, notice)
+    for relative in NOTICE_COPIES:
+        notice_path = root / relative
+        if not notice_path.is_file():
+            raise SystemExit(f"missing {relative}")
+        notice = _read(notice_path)
+        if LATEST_RE.search(notice):
+            notice = LATEST_RE.sub(f"Latest modification: {date}.", notice, count=1)
+        else:
+            raise SystemExit(f"{relative}: missing 'Latest modification: YYYY-MM-DD.'")
+        _write(notice_path, notice)
 
 
 def _parser() -> argparse.ArgumentParser:

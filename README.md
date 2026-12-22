@@ -23,6 +23,16 @@ panels are several `Plot`s in a Qt layout — there is no figure, no axes box an
 - [docs/migration-0.8.md](docs/migration-0.8.md) — renderer moved to the view; numeric aspect.
 - [docs/zh-CN.md](docs/zh-CN.md) — 中文说明.
 
+## Monorepo layout
+
+This repository is a uv workspace. The stable 2D package is `packages/qmlmathplot`, the
+shared QSB/shader runtime is `packages/qmlmathplot-core`, and the new 3D scaffold is
+`packages/qmlmathplot3d`. `qmlmathplot` and `qmlmathplot3d` depend on `qmlmathplot-core`,
+not on each other. Build one distribution with `uv build --package qmlmathplot` (or
+`qmlmathplot-core`, `qmlmathplot3d`); `uv sync --all-packages --group dev` installs the
+workspace for development. Publish `qmlmathplot-core` before a `qmlmathplot` release that
+requires it.
+
 ## Breaking changes in 0.8
 
 - **The renderer is a view property.** `Plot.renderMode` / `Plot.renderModeChanged` are gone.

@@ -1,5 +1,21 @@
 # AGENTS.md — pitfalls already hit (do not re-learn them)
 
+## Monorepo layout (current)
+
+The repository is a uv workspace:
+
+```text
+packages/qmlmathplot-core/   shared qsb + shaderbuild runtime
+packages/qmlmathplot/        2D package (this file's historical paths src/qmlmathplot/... now live here)
+packages/qmlmathplot3d/      3D package scaffold (its own AGENTS.md)
+tests/                       2D + shared tests (root pytest config)
+```
+
+Older notes below using `src/qmlmathplot/...` refer to the pre-monorepo path; the same files
+are now under `packages/qmlmathplot/src/qmlmathplot/...`. Build one distribution from the
+root with `uv build --package qmlmathplot` (and `qmlmathplot-core` / `qmlmathplot3d`).
+`qmlmathplot` and `qmlmathplot3d` depend on `qmlmathplot-core`, never on each other.
+
 Working notes for agents and contributors. Each item is **symptom → cause → fix**, with
 the measurement that settled it. Keep code comments short (design rationale only); long
 histories and numbers belong here.
