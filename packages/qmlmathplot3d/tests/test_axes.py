@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 import pytest
-from qmlmathplot3d import axes_labels, axes_meshes, axis_ticks_meshes, bar_mesh, grid_mesh
+from qmlmathplot3d import (
+    axes_labels,
+    axes_meshes,
+    axis_ticks_meshes,
+    bar_mesh,
+    grid_mesh,
+    nice_range,
+)
 
 
 def test_axis_meshes_are_lines_and_tick_bands_stay_on_the_axis() -> None:
@@ -55,3 +62,11 @@ def test_bar_mesh_rejects_bad_parameters() -> None:
         axes_meshes(0.0)
     with pytest.raises(ValueError):
         grid_mesh(3.0, step=0.0)
+
+
+def test_nice_range_covers_bounds_with_nice_steps() -> None:
+    assert nice_range((-3.0, -3.0, -1.0), (3.0, 3.0, 1.0)) == (3.0, 1.0)
+    assert nice_range((-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)) == (1.0, 0.5)
+    assert nice_range((-2.1, -1.0, -2.1), (2.1, 1.0, 2.1)) == (3.0, 1.0)
+    assert nice_range((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1)) == (0.1, 0.05)
+    assert nice_range((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) == (1.0, 0.5)

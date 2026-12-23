@@ -24,6 +24,7 @@ from qmlmathplot3d import (
     axis_ticks_meshes,
     grid_mesh,
     implicit_surface,
+    nice_range,
     plot_curve3d,
     tube_mesh,
 )
@@ -38,10 +39,23 @@ class SurfaceExplorer(QObject):
     maxDepthChanged = Signal()
     resolutionChanged = Signal()
     statsChanged = Signal()
+    rangeChanged = Signal()
+    labelsChanged = Signal()
+    cameraDistanceChanged = Signal()
 
-    def __init__(self, geometry: SurfaceGeometry, parent: QObject | None = None) -> None:
+    def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
+                 axis_geometries: dict[str, SurfaceGeometry] | None = None,
+                 tick_geometries: dict[str, SurfaceGeometry] | None = None,
+                 parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._geometry = geometry
+        self._grid_geometry = grid_geometry
+        self._axis_geometries = axis_geometries or {}
+        self._tick_geometries = tick_geometries or {}
+        self._labels: list[dict[str, object]] = []
+        self._extent = 0.0
+        self._step = 0.0
+        self._camera_distance = 9.0
         self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
@@ -109,6 +123,18 @@ class SurfaceExplorer(QObject):
     def buildMs(self) -> float:
         return self._build_ms
 
+    @Property(float, notify=rangeChanged)
+    def range(self) -> float:
+        return self._extent
+
+    @Property("QVariant", notify=labelsChanged)
+    def labels(self) -> list[dict[str, object]]:
+        return self._labels
+
+    @Property(float, notify=cameraDistanceChanged)
+    def cameraDistance(self) -> float:
+        return self._camera_distance
+
     @Slot(str)
     def setMode(self, mode: str) -> None:
         if mode not in ("surface", "implicit", "curve"):
@@ -166,11 +192,35 @@ class SurfaceExplorer(QObject):
             )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._geometry.set_mesh(mesh)
+        self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
         self.errorChanged.emit()
         self.statsChanged.emit()
+
+
+    def _update_axes(self, mesh) -> None:
+        extent, step = nice_range(mesh.bounds_min, mesh.bounds_max)
+        if extent != self._extent or step != self._step:
+            self._extent, self._step = extent, step
+            if self._grid_geometry is not None:
+                self._grid_geometry.set_mesh(grid_mesh(extent, step=step))
+            axes = axes_meshes(extent)
+            ticks = axis_ticks_meshes(extent, step=step)
+            for name, geometry in self._axis_geometries.items():
+                geometry.set_mesh(axes[name])
+            for name, geometry in self._tick_geometries.items():
+                geometry.set_mesh(ticks[name])
+            self._labels = axes_labels(extent)
+            self.rangeChanged.emit()
+            self.labelsChanged.emit()
+        max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
+                       if math.isfinite(v)), default=1.0)
+        distance = max(3.0, max_abs / math.tan(math.radians(22.5)) * 1.15)
+        if abs(distance - self._camera_distance) > 0.01:
+            self._camera_distance = distance
+            self.cameraDistanceChanged.emit()
 
 
 def _curve_view() -> CurveView3D:
@@ -242,22 +292,13 @@ def _make_function(text: str, *, implicit: bool = False):
 def main() -> int:
     app = QGuiApplication(sys.argv[:1])
     geometry = SurfaceGeometry(two_sided=True)
-    explorer = SurfaceExplorer(geometry)
-    explorer.rebuild()
-
     grid = SurfaceGeometry()
-    grid.set_mesh(grid_mesh(3.0))
-    axis_geometries = {}
-    tick_geometries = {}
-    for name, mesh in axes_meshes(3.0).items():
-        item = SurfaceGeometry()
-        item.set_mesh(mesh)
-        axis_geometries[name] = item
-    for name, mesh in axis_ticks_meshes(3.0).items():
-        item = SurfaceGeometry()
-        item.set_mesh(mesh)
-        tick_geometries[name] = item
-    labels = axes_labels(3.0)
+    axis_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
+    tick_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
+    explorer = SurfaceExplorer(geometry, grid_geometry=grid,
+                               axis_geometries=axis_geometries,
+                               tick_geometries=tick_geometries)
+    explorer.rebuild()
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backendGeometry", geometry)
@@ -266,7 +307,6 @@ def main() -> int:
         engine.rootContext().setContextProperty(f"backendAxis{name.upper()}Geometry", item)
     for name, item in tick_geometries.items():
         engine.rootContext().setContextProperty(f"backendAxis{name.upper()}TicksGeometry", item)
-    engine.rootContext().setContextProperty("axisLabels", labels)
     engine.rootContext().setContextProperty("explorer", explorer)
     qml = Path(__file__).with_suffix(".qml")
     engine.load(QUrl.fromLocalFile(str(qml)))

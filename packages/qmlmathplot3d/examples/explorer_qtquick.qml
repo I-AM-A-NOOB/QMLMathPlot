@@ -60,6 +60,7 @@ ApplicationWindow {
         statusLabel.text = "vertices " + explorer.vertices
                 + " · triangles " + explorer.triangles
                 + " · build " + explorer.buildMs.toFixed(1) + " ms"
+                + " · range ±" + explorer.range
                 + "  (drag to orbit / wheel to zoom)";
     }
 
@@ -69,7 +70,15 @@ ApplicationWindow {
         toleranceSlider.value = explorer.tolerance;
         depthSpin.value = explorer.maxDepth;
         resolutionSpin.value = explorer.resolution;
+        window.distance = explorer.cameraDistance;
         window.updateStatus();
+    }
+
+    Connections {
+        target: explorer
+        function onCameraDistanceChanged() {
+            window.distance = explorer.cameraDistance;
+        }
     }
 
     header: ToolBar {
@@ -151,7 +160,10 @@ ApplicationWindow {
             }
             Button {
                 text: "Reset view"
-                onClicked: { window.yaw = 28; window.pitch = 24; window.distance = 9; }
+                onClicked: {
+                    window.yaw = 28; window.pitch = 24;
+                    window.distance = explorer.cameraDistance;
+                }
             }
             Label { id: errorLabel; color: "#ff8080"; text: explorer.error }
         }
@@ -298,7 +310,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 z: 4
                 Repeater {
-                    model: axisLabels
+                    model: explorer.labels
                     delegate: Text {
                         required property var modelData
                         text: modelData.text

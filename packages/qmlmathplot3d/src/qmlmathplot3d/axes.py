@@ -12,7 +12,8 @@ from collections.abc import Iterable
 
 from .surface import Point, SurfaceMesh
 
-__all__ = ["bar_mesh", "axes_meshes", "axis_ticks_meshes", "grid_mesh", "axes_labels"]
+__all__ = ["bar_mesh", "axes_meshes", "axis_ticks_meshes", "grid_mesh", "axes_labels",
+           "nice_range"]
 
 _AXIS_COLORS = {"x": "#e06c5a", "y": "#6fbf73", "z": "#5aa9e6"}
 
@@ -77,6 +78,33 @@ def bar_mesh(segments: Iterable[tuple[Point, Point]], radius: float,
             a1, b1 = base + sides + i, base + sides + j
             indices.extend((a0, b0, b1, a0, b1, a1))
     return _mesh(positions, normals, indices)
+
+
+def nice_range(bounds_min: Point, bounds_max: Point) -> tuple[float, float]:
+    """Pick a symmetric axis extent and a 1/2/5 tick step covering a mesh's bounds.
+
+    The result is ``(extent, step)`` with ``extent`` an integer multiple of ``step`` and at
+    least large enough to contain every coordinate; zero/degenerate bounds fall back to
+    ``(1.0, 0.5)``.
+    """
+    values = [abs(v) for v in (*bounds_min, *bounds_max) if math.isfinite(v)]
+    max_abs = max(values, default=0.0)
+    if max_abs <= 1e-12:
+        return 1.0, 0.5
+    raw = max_abs / 3.0
+    exponent = math.floor(math.log10(raw))
+    scale = 10.0 ** exponent
+    fraction = raw / scale
+    if fraction <= 1.0:
+        step = scale
+    elif fraction <= 2.0:
+        step = 2.0 * scale
+    elif fraction <= 5.0:
+        step = 5.0 * scale
+    else:
+        step = 10.0 * scale
+    extent = math.ceil(max_abs / step - 1e-9) * step
+    return float(extent), float(step)
 
 
 def _tick_bands(axis: str, extent: float, step: float,
@@ -162,7 +190,8 @@ def axes_labels(extent: float = 3.0) -> list[dict[str, object]]:
     for axis, (x, y, z) in (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)),
                             ("z", (0.0, 0.0, 1.0))):
         color = _AXIS_COLORS[axis]
-        add(x * (extent + 0.35), y * (extent + 0.35), z * (extent + 0.35),
+        offset = max(0.15, extent * 0.12)
+        add(x * (extent + offset), y * (extent + offset), z * (extent + offset),
             axis.upper(), color)
         add(x * -extent, y * -extent, z * -extent, f"{-extent:g}", "#c8ccd2")
         add(x * extent, y * extent, z * extent, f"{extent:g}", "#c8ccd2")

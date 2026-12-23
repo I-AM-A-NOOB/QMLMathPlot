@@ -228,6 +228,12 @@ The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects l
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
 
+Axes/grid/labels are now **dynamic**: after each mesh rebuild the explorer calls
+`nice_range(bounds)` to choose a symmetric extent and a 1/2/5 tick step, recreates the
+axes/ticks/grid `SurfaceGeometry` meshes, refreshes labels, and updates the camera distance
+from the mesh bounds.  The camera yaw/pitch stay user-controlled; only distance refits on a
+range change.  `SurfaceExplorer.labels` is the QVariant list bound by the QML Repeater.
+
 ## First milestones
 
 1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D
