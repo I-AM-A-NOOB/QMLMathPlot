@@ -7,9 +7,10 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
+from .implicit import implicit_surface
 from .surface import SurfaceMesh, adaptive_surface
 
-__all__ = ["__version__", "SurfaceMesh", "adaptive_surface", "SurfaceGeometry"]
+__all__ = ["__version__", "SurfaceMesh", "adaptive_surface", "implicit_surface", "SurfaceGeometry"]
 
 
 def __getattr__(name: str):

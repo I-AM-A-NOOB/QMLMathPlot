@@ -14,7 +14,7 @@ ApplicationWindow {
     visible: true
     title: "QMLMathPlot3D — adaptive surface explorer"
 
-    readonly property var samples: [
+    readonly property var surfaceSamples: [
         "sin(x) * cos(y)",
         "x*x - y*y",
         "exp(-(x*x + y*y) / 4)",
@@ -22,6 +22,14 @@ ApplicationWindow {
         "abs(x) + abs(y)",
         "x*y / 4"
     ]
+    readonly property var implicitSamples: [
+        "x*x + y*y + z*z - 1",
+        "x*x/4 + y*y/4 + z*z - 1",
+        "x*x - y*y - z*z",
+        "x*x + y*y - z*z"
+    ]
+    readonly property var activeSamples:
+        explorer.mode === "implicit" ? implicitSamples : surfaceSamples
 
     // Orbit camera in scene space (QtQuick3D is Y-up).
     property real yaw: 28.0
@@ -49,36 +57,56 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        modeBox.currentIndex = 0;
         expressionField.text = explorer.expression;
         toleranceSlider.value = explorer.tolerance;
         depthSpin.value = explorer.maxDepth;
+        resolutionSpin.value = explorer.resolution;
         window.updateStatus();
     }
 
     header: ToolBar {
         RowLayout {
             anchors.fill: parent
-            Label { text: "z =" }
+            ComboBox {
+                id: modeBox
+                objectName: "modeBox"
+                model: [
+                    { text: "z = f(x,y)", value: "surface" },
+                    { text: "F(x,y,z) = 0", value: "implicit" }
+                ]
+                textRole: "text"
+                valueRole: "value"
+                onActivated: {
+                    explorer.setMode(currentValue);
+                    expressionField.text = explorer.expression;
+                    window.updateStatus();
+                }
+            }
+            Label { text: explorer.mode === "implicit" ? "F =" : "z =" }
             TextField {
                 id: expressionField
                 objectName: "expressionField"
                 Layout.fillWidth: true
-                placeholderText: "x,y expression: sin(x)*cos(y) …"
+                placeholderText: explorer.mode === "implicit"
+                    ? "x,y,z expression: x*x + y*y + z*z - 1 …"
+                    : "x,y expression: sin(x)*cos(y) …"
                 onAccepted: window.draw()
             }
             Button { text: "Draw"; onClicked: window.draw() }
             ComboBox {
                 id: sampleBox
-                model: window.samples
+                model: window.activeSamples
                 onActivated: {
-                    expressionField.text = window.samples[currentIndex];
+                    expressionField.text = window.activeSamples[currentIndex];
                     window.draw();
                 }
             }
-            Label { text: "max z err" }
+            Label { text: "max z err"; visible: explorer.mode === "surface" }
             Slider {
                 id: toleranceSlider
                 objectName: "toleranceSlider"
+                visible: explorer.mode === "surface"
                 Layout.preferredWidth: 120
                 from: 0.005; to: 0.20; stepSize: 0.005; value: explorer.tolerance
                 onMoved: {
@@ -87,13 +115,26 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
-            Label { text: "max depth" }
+            Label { text: "max depth"; visible: explorer.mode === "surface" }
             SpinBox {
                 id: depthSpin
                 objectName: "depthSpin"
+                visible: explorer.mode === "surface"
                 from: 1; to: 9; value: explorer.maxDepth
                 onValueModified: {
                     explorer.maxDepth = value;
+                    explorer.rebuild();
+                    window.updateStatus();
+                }
+            }
+            Label { text: "resolution"; visible: explorer.mode === "implicit" }
+            SpinBox {
+                id: resolutionSpin
+                objectName: "resolutionSpin"
+                visible: explorer.mode === "implicit"
+                from: 8; to: 64; value: explorer.resolution
+                onValueModified: {
+                    explorer.resolution = value;
                     explorer.rebuild();
                     window.updateStatus();
                 }
@@ -200,8 +241,9 @@ ApplicationWindow {
             wrapMode: TextEdit.Wrap
             text: "Event log:\n"
                   + "· drag over the view = orbit, wheel = zoom\n"
-                  + "· max z err = allowed error of the surface vs the centre-fan triangles (smaller = finer)\n"
-                  + "· max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
+                  + "· surface mode: max z err = error vs the centre-fan triangles (smaller = finer)\n"
+                  + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
+                  + "· implicit mode: F(x,y,z)=0 marching cubes; resolution = cells per axis\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
     }

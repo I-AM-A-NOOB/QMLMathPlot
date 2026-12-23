@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: GeoGebra GmbH
 # SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
-# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified 2026-12-19.
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified 2026-12-22.
 # Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
 # LICENSES/EUPL-1.2.txt.
 """CPU sampler for GeoGebra's interval path, using the shared state machine.

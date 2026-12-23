@@ -20,8 +20,8 @@ rendered with:
 uv run python packages/qmlmathplot3d/examples/adaptive_surface.py --tolerance 0.05 --depth 6
 ```
 
-The interactive explorer demo adds an expression field, presets, tolerance/depth controls,
-orbit/zoom and a stats/log pane:
+The interactive explorer demo adds a surface/implicit mode selector, expression field,
+presets, tolerance/depth or resolution controls, orbit/zoom and a stats/log pane:
 
 ```bash
 uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py

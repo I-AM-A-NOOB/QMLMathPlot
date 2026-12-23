@@ -147,8 +147,9 @@ Do **not** make matplotlib a core dependency or the reference renderer:
   - `license-files` in `pyproject.toml` includes LICENSE, EUPL and notices.
 - Use the date of the **latest modification** (not first import); "see Git history" is not a
   substitute because wheels/sdists have no `.git`.
-- No GeoGebra-derived code is present in the scaffold; when the first port lands, copy
-  `tools/check_notices.py` from QMLMathPlot and run `--update --date YYYY-MM-DD`.
+- `implicit.py` ports GGB's `GeoImplicitSurface` cube numbering and 128-entry marching-cube
+  table; it carries the EUPL/GPL header and is listed in both notice copies. Continue running
+  `tools/check_notices.py --update/--check` for every new derived file.
 
 ## Repository conventions (inherit QMLMathPlot unless changed)
 
@@ -190,8 +191,18 @@ refinement, edge-count watertightness, pack bounds, invalid inputs),
 `examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels) and
 `examples/explorer_qtquick.py` (interactive controls, orbit/zoom, expression rebuild,
 1350x1080 probe with ~26k non-bg pixels). The first slice is pure Python and single-threaded;
-generate meshes on a worker and chunk before using large domains. Marching Cubes and 3D
-curve width remain open.
+generate meshes on a worker and chunk before using large domains. 3D curve width remains open; implicit marching cubes are implemented in
+`implicit.py` and exposed in the explorer's implicit mode.
+
+## Implicit surface (implemented)
+
+`qmlmathplot3d.implicit.implicit_surface()` renders `F(x,y,z)=0` with GGB's cube
+numbering and 128-entry `EDGE_TABLE` from `GeoImplicitSurface.java`. It evaluates a regular
+grid, skips cells with non-finite corners, interpolates edge crossings, deduplicates edge
+vertices, and stores finite-difference normals; triangle winding follows the gradient.
+`resolution` is cells per axis (int or `(nx,ny,nz)`), clamped to 128. The explorer's
+implicit mode uses bounds `(-3,3)^3` and a resolution control; a unit sphere at resolution
+24 is about 1.2k vertices / 2.3k triangles.
 
 ## First milestones
 

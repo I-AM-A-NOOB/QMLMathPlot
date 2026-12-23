@@ -35,9 +35,14 @@ DERIVED_FILES = (
     "packages/qmlmathplot/src/qmlmathplot/shaders/interval_lib.glsl",
     "packages/qmlmathplot/src/qmlmathplot/shaders/path_state.glsl",
     "packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp",
+    "packages/qmlmathplot3d/src/qmlmathplot3d/implicit.py",
 )
 NOTICE = "THIRD_PARTY_NOTICES.md"
-NOTICE_COPIES = (NOTICE, "packages/qmlmathplot/THIRD_PARTY_NOTICES.md")
+NOTICE_COPIES = (
+    NOTICE,
+    "packages/qmlmathplot/THIRD_PARTY_NOTICES.md",
+    "packages/qmlmathplot3d/THIRD_PARTY_NOTICES.md",
+)
 LICENSE = "LICENSE"
 EUPL = "LICENSES/EUPL-1.2.txt"
 PACKAGE_LICENSES = tuple(

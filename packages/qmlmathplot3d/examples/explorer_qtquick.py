@@ -15,24 +15,28 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
-from qmlmathplot3d import adaptive_surface
+from qmlmathplot3d import adaptive_surface, implicit_surface
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 
 class SurfaceExplorer(QObject):
     expressionChanged = Signal()
+    modeChanged = Signal()
     errorChanged = Signal()
     toleranceChanged = Signal()
     maxDepthChanged = Signal()
+    resolutionChanged = Signal()
     statsChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._geometry = geometry
+        self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
         self._tolerance = 0.01
         self._max_depth = 7
+        self._resolution = 24
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0
@@ -40,6 +44,21 @@ class SurfaceExplorer(QObject):
     @Property(str, notify=expressionChanged)
     def expression(self) -> str:
         return self._expression
+
+    @Property(str, notify=modeChanged)
+    def mode(self) -> str:
+        return self._mode
+
+    @Property(int, notify=resolutionChanged)
+    def resolution(self) -> int:
+        return self._resolution
+
+    @resolution.setter
+    def resolution(self, value: int) -> None:
+        value = max(8, min(64, int(value)))
+        if value != self._resolution:
+            self._resolution = value
+            self.resolutionChanged.emit()
 
     @Property(str, notify=errorChanged)
     def error(self) -> str:
@@ -80,6 +99,20 @@ class SurfaceExplorer(QObject):
         return self._build_ms
 
     @Slot(str)
+    def setMode(self, mode: str) -> None:
+        if mode not in ("surface", "implicit"):
+            return
+        if mode == self._mode:
+            return
+        self._mode = mode
+        self._expression = (
+            "x*x + y*y + z*z - 1" if mode == "implicit" else "sin(x) * cos(y)"
+        )
+        self.expressionChanged.emit()
+        self.modeChanged.emit()
+        self.rebuild()
+
+    @Slot(str)
     def setExpression(self, text: str) -> None:
         text = text.strip()
         if text != self._expression:
@@ -90,20 +123,27 @@ class SurfaceExplorer(QObject):
     @Slot()
     def rebuild(self) -> None:
         try:
-            fn = _make_function(self._expression)
+            fn = _make_function(self._expression, implicit=self._mode == "implicit")
         except Exception as exc:  # show the parser error in the UI
             self._error = str(exc)
             self.errorChanged.emit()
             return
         started = time.perf_counter()
-        mesh = adaptive_surface(
-            fn,
-            x_range=(-3.0, 3.0),
-            y_range=(-3.0, 3.0),
-            tolerance=self._tolerance,
-            max_depth=self._max_depth,
-            min_depth=1,
-        )
+        if self._mode == "implicit":
+            mesh = implicit_surface(
+                fn,
+                bounds=((-3.0, -3.0, -3.0), (3.0, 3.0, 3.0)),
+                resolution=self._resolution,
+            )
+        else:
+            mesh = adaptive_surface(
+                fn,
+                x_range=(-3.0, 3.0),
+                y_range=(-3.0, 3.0),
+                tolerance=self._tolerance,
+                max_depth=self._max_depth,
+                min_depth=1,
+            )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._geometry.set_mesh(mesh)
         self._vertices = mesh.vertex_count
@@ -113,10 +153,23 @@ class SurfaceExplorer(QObject):
         self.statsChanged.emit()
 
 
-def _make_function(text: str):
+def _make_function(text: str, *, implicit: bool = False):
     """Turn the demo's text into a plain Python callable using SymPy."""
     import sympy as sp
     from sympy.parsing.sympy_parser import parse_expr
+
+    if implicit:
+        x, y, z = sp.symbols("x y z")
+        expression = parse_expr(text, local_dict={"x": x, "y": y, "z": z})
+        fn = sp.lambdify((x, y, z), expression, modules="math")
+
+        def evaluate3(a: float, b: float, c: float) -> float:
+            value = fn(a, b, c)
+            if isinstance(value, complex):
+                raise ValueError("result is not real")
+            return float(value)
+
+        return evaluate3
 
     x, y = sp.symbols("x y")
     expression = parse_expr(text, local_dict={"x": x, "y": y})

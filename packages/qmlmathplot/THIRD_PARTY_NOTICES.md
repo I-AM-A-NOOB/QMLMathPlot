@@ -7,8 +7,8 @@ European Union Public Licence v. 1.2, reproduced in
 
 ## GeoGebra
 
-Parts of QMLMathPlot are a Python/GLSL translation and port of GeoGebra's interval plotting
-code. The derived files are:
+Parts of QMLMathPlot and QMLMathPlot3D are a Python/GLSL translation and port of GeoGebra's
+mathematical plotting code. The derived files are:
 
 - `packages/qmlmathplot/src/qmlmathplot/ggb_path.py`
 - `packages/qmlmathplot/src/qmlmathplot/curveplotter.py`
@@ -20,6 +20,7 @@ code. The derived files are:
 - `packages/qmlmathplot/src/qmlmathplot/shaders/interval_lib.glsl`
 - `packages/qmlmathplot/src/qmlmathplot/shaders/path_state.glsl`
 - `packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp`
+- `packages/qmlmathplot3d/src/qmlmathplot3d/implicit.py`
 
 Relevant upstream areas include:
 
@@ -28,6 +29,8 @@ Relevant upstream areas include:
 - `source/shared/common/src/main/java/org/geogebra/common/kernel/interval/function/`
 - `source/shared/common/src/main/java/org/geogebra/common/euclidian/plot/` (`CurvePlotter`,
   `CurveSegmentPlotter`)
+- `source/shared/common/src/main/java/org/geogebra/common/geogebra3D/kernel3D/implicit3D/`
+  (`GeoImplicitSurface` marching-cubes table and cube numbering)
 
 Upstream project: <https://github.com/geogebra/geogebra>.
 
@@ -55,7 +58,7 @@ The files listed above were translated, ported and modified by QMLMathPlot contr
 2026. Each derived source file carries a prominent notice stating that it was modified and
 the date of modification, as required by EUPL-1.2 Article 5 (Attribution right).
 
-Latest modification: 2026-12-19.
+Latest modification: 2026-12-22.
 
 This project is distributed under **GPL-3.0-only**. GNU GPL v3 is a Compatible Licence in
 the EUPL-1.2 Appendix; under EUPL-1.2 Article 5 (Compatibility clause), a derivative based
