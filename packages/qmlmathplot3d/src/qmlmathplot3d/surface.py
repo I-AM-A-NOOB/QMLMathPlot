@@ -37,19 +37,39 @@ class SurfaceMesh:
     def triangle_count(self) -> int:
         return len(self.indices) // 3
 
-    def qtquick3d_bytes(self) -> tuple[bytes, bytes, tuple[float, float, float], tuple[float, float, float]]:
+    def qtquick3d_bytes(
+        self, *, two_sided: bool = False
+    ) -> tuple[bytes, bytes, tuple[float, float, float], tuple[float, float, float]]:
         """Pack positions/normals for a 24-byte QtQuick3D vertex and map z-up to Y-up.
 
         Math ``(x, y, z)`` becomes scene ``(x, z, -y)``; normals follow the same rotation.
         Indices are always U32 (QtQuick3D accepts it and it avoids a U16/U32 switch when a
         mesh crosses 65,535 vertices).
+
+        With ``two_sided=True`` a second copy of the vertices is appended with negated
+        normals and reversed winding. QtQuick3D's default back-face culling then selects the
+        correct side, so the underside is lit by its own (downward) normal instead of
+        reusing the front normal with culling disabled.
         """
-        verts = bytearray(24 * len(self.positions))
+        count = len(self.positions)
+        copies = 2 if two_sided else 1
+        verts = bytearray(24 * count * copies)
         offset = 0
         for (x, y, z), (nx, ny, nz) in zip(self.positions, self.normals):
             struct.pack_into("<6f", verts, offset, x, z, -y, nx, nz, -ny)
             offset += 24
-        indices = struct.pack("<" + "I" * len(self.indices), *self.indices)
+        if two_sided:
+            for (x, y, z), (nx, ny, nz) in zip(self.positions, self.normals):
+                struct.pack_into("<6f", verts, offset, x, z, -y, -nx, -nz, ny)
+                offset += 24
+        index_values = list(self.indices)
+        if two_sided:
+            index_values.extend(
+                count + self.indices[i + side]
+                for i in range(0, len(self.indices), 3)
+                for side in (0, 2, 1)
+            )
+        indices = struct.pack("<" + "I" * len(index_values), *index_values)
         smin = (self.bounds_min[0], self.bounds_min[2], -self.bounds_max[1])
         smax = (self.bounds_max[0], self.bounds_max[2], -self.bounds_min[1])
         return bytes(verts), indices, smin, smax

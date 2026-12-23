@@ -133,7 +133,7 @@ def _make_function(text: str):
 
 def main() -> int:
     app = QGuiApplication(sys.argv[:1])
-    geometry = SurfaceGeometry()
+    geometry = SurfaceGeometry(two_sided=True)
     explorer = SurfaceExplorer(geometry)
     explorer.rebuild()
 

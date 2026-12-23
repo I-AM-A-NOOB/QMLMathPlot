@@ -138,14 +138,13 @@ ApplicationWindow {
                 DirectionalLight {
                     eulerRotation.x: 35
                     eulerRotation.y: -45
-                    brightness: 0.45
+                    brightness: 0.3
                 }
                 Model {
                     geometry: backendGeometry
                     materials: PrincipledMaterial {
                         baseColor: "#48a9c5"
                         roughness: 0.6
-                        cullMode: Material.NoCulling
                     }
                 }
             }

@@ -20,10 +20,12 @@ class SurfaceGeometry(QQuick3DGeometry):
     enough in PySide6 6.12 (verified in the OpenGL/D3D11 PoC).
     """
 
-    def __init__(self, mesh: SurfaceMesh | None = None, parent=None) -> None:
+    def __init__(self, mesh: SurfaceMesh | None = None, parent=None, *,
+                 two_sided: bool = False) -> None:
         super().__init__(parent)
         self._configured = False
         self._mesh: SurfaceMesh | None = None
+        self._two_sided = bool(two_sided)
         if mesh is not None:
             self.set_mesh(mesh)
 
@@ -44,7 +46,7 @@ class SurfaceGeometry(QQuick3DGeometry):
         self._configured = True
 
     def set_mesh(self, mesh: SurfaceMesh) -> None:
-        verts, indices, smin, smax = mesh.qtquick3d_bytes()
+        verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=self._two_sided)
         self._configure()
         self._mesh = mesh
         self.setVertexData(QByteArray(verts))

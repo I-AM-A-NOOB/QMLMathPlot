@@ -71,3 +71,26 @@ def test_surface_rejects_invalid_ranges_and_depth() -> None:
         adaptive_surface(_plane, tolerance=0)
     with pytest.raises(ValueError, match="min_depth"):
         adaptive_surface(_plane, min_depth=3, max_depth=2)
+
+
+def test_two_sided_pack_negates_normals_and_reverses_winding() -> None:
+    import struct
+
+    mesh = adaptive_surface(_plane, x_range=(0, 1), y_range=(0, 1),
+                            tolerance=0.1, max_depth=1, min_depth=1)
+    front_verts, front_idx, smin, smax = mesh.qtquick3d_bytes()
+    both_verts, both_idx, smin2, smax2 = mesh.qtquick3d_bytes(two_sided=True)
+    assert (smin, smax) == (smin2, smax2)
+    assert len(both_verts) == 2 * len(front_verts)
+    assert len(both_idx) == 2 * len(front_idx)
+    count = mesh.vertex_count
+    # The appended copy has the same positions and a downward-facing matched normal.
+    for i in range(count):
+        fx, fy, fz, fnx, fny, fnz = struct.unpack_from("<6f", front_verts, i * 24)
+        bx, by, bz, bnx, bny, bnz = struct.unpack_from("<6f", both_verts, (count + i) * 24)
+        assert (fx, fy, fz) == (bx, by, bz)
+        assert (bnx, bny, bnz) == (-fnx, -fny, -fnz)
+    # The first back triangle is the front triangle with the last two vertices swapped.
+    front = struct.unpack_from("<3I", front_idx, 0)
+    back = struct.unpack_from("<3I", both_idx, len(front_idx))
+    assert back == (count + front[0], count + front[2], count + front[1])

@@ -68,7 +68,10 @@ PoC results (Windows, D3D11 and OpenGL, PySide6 6.12, 640x480 logical / DPR 1.5)
 - Coordinate trap: QtQuick3D is Y-up; our math convention is Z-up. Map math `(x,y,z)` to
   scene `(x,z,-y)` (and transform normals the same way) in the geometry adapter.
 - Winding trap: wrong index winding makes the mesh invisible under the default back-face
-  culling; use CCW triangles (or `cullMode: Material.NoCulling` only for diagnostics).
+  culling; use CCW triangles. For a height-field surface visible from both sides, generate a
+  second copy with negated normals and reversed winding (`qtquick3d_bytes(two_sided=True)`)
+  instead of disabling culling: with `NoCulling` both sides keep the same normal and receive
+  identical lighting.
 - GPU timing note: the PoC timings include `grabToImage` readback; do not report them as
   pure GPU frame time.
 
