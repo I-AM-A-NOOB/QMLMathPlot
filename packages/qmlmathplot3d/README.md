@@ -19,3 +19,13 @@ rendered with:
 ```bash
 uv run python packages/qmlmathplot3d/examples/adaptive_surface.py --tolerance 0.05 --depth 6
 ```
+
+The interactive explorer demo adds an expression field, presets, tolerance/depth controls,
+orbit/zoom and a stats/log pane:
+
+```bash
+uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py
+```
+
+The demo host uses SymPy to turn text into a Python callable; the library itself does not
+parse expressions.

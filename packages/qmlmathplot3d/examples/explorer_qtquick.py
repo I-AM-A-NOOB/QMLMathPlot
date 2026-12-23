@@ -1,0 +1,152 @@
+"""Qt Quick 3D explorer demo: expression input, adaptive surface quality, orbit camera.
+
+Run:
+    uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py
+
+The demo uses SymPy only in the host process to turn the text expression into a Python
+callable; the library itself still consumes geometry/Program data and does not parse text.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from qmlmathplot3d import adaptive_surface
+from qmlmathplot3d.qtquick3d import SurfaceGeometry
+
+
+class SurfaceExplorer(QObject):
+    expressionChanged = Signal()
+    errorChanged = Signal()
+    toleranceChanged = Signal()
+    maxDepthChanged = Signal()
+    statsChanged = Signal()
+
+    def __init__(self, geometry: SurfaceGeometry, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._geometry = geometry
+        self._expression = "sin(x) * cos(y)"
+        self._error = ""
+        self._tolerance = 0.05
+        self._max_depth = 6
+        self._vertices = 0
+        self._triangles = 0
+        self._build_ms = 0.0
+
+    @Property(str, notify=expressionChanged)
+    def expression(self) -> str:
+        return self._expression
+
+    @Property(str, notify=errorChanged)
+    def error(self) -> str:
+        return self._error
+
+    @Property(float, notify=toleranceChanged)
+    def tolerance(self) -> float:
+        return self._tolerance
+
+    @tolerance.setter
+    def tolerance(self, value: float) -> None:
+        value = max(0.001, float(value))
+        if value != self._tolerance:
+            self._tolerance = value
+            self.toleranceChanged.emit()
+
+    @Property(int, notify=maxDepthChanged)
+    def maxDepth(self) -> int:
+        return self._max_depth
+
+    @maxDepth.setter
+    def maxDepth(self, value: int) -> None:
+        value = max(1, min(9, int(value)))
+        if value != self._max_depth:
+            self._max_depth = value
+            self.maxDepthChanged.emit()
+
+    @Property(int, notify=statsChanged)
+    def vertices(self) -> int:
+        return self._vertices
+
+    @Property(int, notify=statsChanged)
+    def triangles(self) -> int:
+        return self._triangles
+
+    @Property(float, notify=statsChanged)
+    def buildMs(self) -> float:
+        return self._build_ms
+
+    @Slot(str)
+    def setExpression(self, text: str) -> None:
+        text = text.strip()
+        if text != self._expression:
+            self._expression = text
+            self.expressionChanged.emit()
+        self.rebuild()
+
+    @Slot()
+    def rebuild(self) -> None:
+        try:
+            fn = _make_function(self._expression)
+        except Exception as exc:  # show the parser error in the UI
+            self._error = str(exc)
+            self.errorChanged.emit()
+            return
+        started = time.perf_counter()
+        mesh = adaptive_surface(
+            fn,
+            x_range=(-3.0, 3.0),
+            y_range=(-3.0, 3.0),
+            tolerance=self._tolerance,
+            max_depth=self._max_depth,
+            min_depth=1,
+        )
+        self._build_ms = (time.perf_counter() - started) * 1000.0
+        self._geometry.set_mesh(mesh)
+        self._vertices = mesh.vertex_count
+        self._triangles = mesh.triangle_count
+        self._error = ""
+        self.errorChanged.emit()
+        self.statsChanged.emit()
+
+
+def _make_function(text: str):
+    """Turn the demo's text into a plain Python callable using SymPy."""
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr
+
+    x, y = sp.symbols("x y")
+    expression = parse_expr(text, local_dict={"x": x, "y": y})
+    fn = sp.lambdify((x, y), expression, modules="math")
+
+    def evaluate(a: float, b: float) -> float:
+        value = fn(a, b)
+        if isinstance(value, complex):
+            raise ValueError("result is not real")
+        return float(value)
+
+    return evaluate
+
+
+def main() -> int:
+    app = QGuiApplication(sys.argv[:1])
+    geometry = SurfaceGeometry()
+    explorer = SurfaceExplorer(geometry)
+    explorer.rebuild()
+
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("backendGeometry", geometry)
+    engine.rootContext().setContextProperty("explorer", explorer)
+    qml = Path(__file__).with_suffix(".qml")
+    engine.load(QUrl.fromLocalFile(str(qml)))
+    if not engine.rootObjects():
+        print(f"failed to load {qml}", file=sys.stderr)
+        return 1
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -178,10 +178,12 @@ Do **not** make matplotlib a core dependency or the reference renderer:
   `geometry.update()`.
 
 Verified by `packages/qmlmathplot3d/tests/test_surface.py` (plane/min-depth, curved
-refinement, edge-count watertightness, pack bounds, invalid inputs) and
-`examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels). The first
-slice is pure Python and single-threaded; generate meshes on a worker and chunk before
-using large domains. Marching Cubes and 3D curve width remain open.
+refinement, edge-count watertightness, pack bounds, invalid inputs),
+`examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels) and
+`examples/explorer_qtquick.py` (interactive controls, orbit/zoom, expression rebuild,
+1350x1080 probe with ~26k non-bg pixels). The first slice is pure Python and single-threaded;
+generate meshes on a worker and chunk before using large domains. Marching Cubes and 3D
+curve width remain open.
 
 ## First milestones
 

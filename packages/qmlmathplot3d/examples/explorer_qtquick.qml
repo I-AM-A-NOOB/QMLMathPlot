@@ -1,0 +1,205 @@
+// Qt Quick 3D explorer: a small interactive surface workbench.
+// Toolbar: expression, presets, tolerance/depth, reset view.
+// View: drag to orbit, wheel to zoom. The 3D scene uses the adaptive CPU mesh uploaded
+// through QQuick3DGeometry; the log pane and controls exercise a real Qt Quick layout.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick3D
+
+ApplicationWindow {
+    id: window
+    width: 1280
+    height: 800
+    visible: true
+    title: "QMLMathPlot3D — adaptive surface explorer"
+
+    readonly property var samples: [
+        "sin(x) * cos(y)",
+        "x*x - y*y",
+        "exp(-(x*x + y*y) / 4)",
+        "sin(sqrt(x*x + y*y))",
+        "abs(x) + abs(y)",
+        "x*y / 4"
+    ]
+
+    // Orbit camera in scene space (QtQuick3D is Y-up).
+    property real yaw: 28.0
+    property real pitch: 24.0
+    property real distance: 9.0
+
+    function cameraX() { return distance * Math.cos(pitch * Math.PI / 180) * Math.sin(yaw * Math.PI / 180); }
+    function cameraY() { return distance * Math.sin(pitch * Math.PI / 180); }
+    function cameraZ() { return distance * Math.cos(pitch * Math.PI / 180) * Math.cos(yaw * Math.PI / 180); }
+
+    function logLine(text) {
+        log.text += text + "\n";
+    }
+
+    function draw() {
+        explorer.setExpression(expressionField.text);
+        window.updateStatus();
+    }
+
+    function updateStatus() {
+        statusLabel.text = "vertices " + explorer.vertices
+                + " · triangles " + explorer.triangles
+                + " · build " + explorer.buildMs.toFixed(1) + " ms"
+                + "  (drag to orbit / wheel to zoom)";
+    }
+
+    Component.onCompleted: {
+        expressionField.text = explorer.expression;
+        toleranceSlider.value = explorer.tolerance;
+        depthSpin.value = explorer.maxDepth;
+        window.updateStatus();
+    }
+
+    header: ToolBar {
+        RowLayout {
+            anchors.fill: parent
+            Label { text: "z =" }
+            TextField {
+                id: expressionField
+                objectName: "expressionField"
+                Layout.fillWidth: true
+                placeholderText: "x,y expression: sin(x)*cos(y) …"
+                onAccepted: window.draw()
+            }
+            Button { text: "Draw"; onClicked: window.draw() }
+            ComboBox {
+                id: sampleBox
+                model: window.samples
+                onActivated: {
+                    expressionField.text = window.samples[currentIndex];
+                    window.draw();
+                }
+            }
+            Label { text: "tol" }
+            Slider {
+                id: toleranceSlider
+                objectName: "toleranceSlider"
+                Layout.preferredWidth: 120
+                from: 0.005; to: 0.20; stepSize: 0.005; value: explorer.tolerance
+                onMoved: {
+                    explorer.tolerance = value;
+                    explorer.rebuild();
+                    window.updateStatus();
+                }
+            }
+            Label { text: "depth" }
+            SpinBox {
+                id: depthSpin
+                objectName: "depthSpin"
+                from: 1; to: 9; value: explorer.maxDepth
+                onValueModified: {
+                    explorer.maxDepth = value;
+                    explorer.rebuild();
+                    window.updateStatus();
+                }
+            }
+            Button {
+                text: "Reset view"
+                onClicked: { window.yaw = 28; window.pitch = 24; window.distance = 9; }
+            }
+            Label { id: errorLabel; color: "#ff8080"; text: explorer.error }
+        }
+    }
+
+    SplitView {
+        anchors.fill: parent
+        orientation: Qt.Horizontal
+
+        Item {
+            SplitView.preferredWidth: 900
+            SplitView.fillHeight: true
+
+            View3D {
+                objectName: "view3d"
+                anchors.fill: parent
+                environment: SceneEnvironment {
+                    clearColor: "#20242a"
+                    backgroundMode: SceneEnvironment.Color
+                    antialiasingMode: SceneEnvironment.MSAA
+                    antialiasingQuality: SceneEnvironment.High
+                }
+                PerspectiveCamera {
+                    position: Qt.vector3d(window.cameraX(), window.cameraY(), window.cameraZ())
+                    eulerRotation.x: -window.pitch
+                    eulerRotation.y: window.yaw
+                    clipNear: 0.1
+                    clipFar: 100
+                    fieldOfView: 45
+                }
+                DirectionalLight {
+                    eulerRotation.x: -35
+                    eulerRotation.y: 45
+                }
+                Model {
+                    geometry: backendGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#48a9c5"
+                        roughness: 0.6
+                    }
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                property real pressX: 0
+                property real pressY: 0
+                property real pressYaw: 0
+                property real pressPitch: 0
+                onPressed: function(mouse) {
+                    pressX = mouse.x; pressY = mouse.y;
+                    pressYaw = window.yaw; pressPitch = window.pitch;
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return;
+                    window.yaw = pressYaw + (mouse.x - pressX) * 0.25;
+                    window.pitch = Math.max(-85, Math.min(85, pressPitch - (mouse.y - pressY) * 0.25));
+                }
+                onWheel: function(wheel) {
+                    window.distance = Math.max(2.5, Math.min(30, window.distance * Math.exp(-wheel.angleDelta.y / 900)));
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.margins: 12
+                width: overlayText.implicitWidth + 16
+                height: overlayText.implicitHeight + 8
+                radius: 4
+                color: "#18000000"
+                border.color: "#60000000"
+                Text {
+                    id: overlayText
+                    anchors.centerIn: parent
+                    color: "#dddddd"
+                    text: "adaptive CPU mesh → QQuick3DGeometry"
+                }
+            }
+        }
+
+        TextArea {
+            id: log
+            readOnly: true
+            wrapMode: TextEdit.Wrap
+            text: "Event log:\n"
+                  + "· drag over the view = orbit, wheel = zoom\n"
+                  + "· tolerance/depth rebuild the adaptive mesh\n"
+                  + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
+        }
+    }
+
+    footer: ToolBar {
+        RowLayout {
+            anchors.fill: parent
+            Label { id: statusLabel; text: "ready" }
+            Item { Layout.fillWidth: true }
+            Label { text: "QtQuick3D · " + explorer.vertices + " verts" }
+        }
+    }
+}
