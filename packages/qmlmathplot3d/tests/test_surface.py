@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from qmlmathplot3d import SurfaceMesh, adaptive_surface
+from qmlmathplot3d import CurveView3D, SurfaceMesh, adaptive_surface
 
 
 def _plane(x: float, y: float) -> float:
@@ -112,3 +112,14 @@ def test_periodic_surface_does_not_alias_at_domain_13() -> None:
     assert mesh.triangle_count > 1000
     assert mesh.bounds_min[2] < -0.95
     assert mesh.bounds_max[2] > 0.95
+
+
+def test_camera_distance_changes_screen_space_refinement() -> None:
+    far = CurveView3D(eye=(0.0, -20.0, 10.0), target=(0.0, 0.0, 0.0), width=800, height=600)
+    near = CurveView3D(eye=(0.0, -6.0, 3.0), target=(0.0, 0.0, 0.0), width=800, height=600)
+    m_far = adaptive_surface(_bump, x_range=(-3, 3), y_range=(-3, 3), view=far,
+                             pixel_tolerance=1.5, max_depth=7, min_depth=1)
+    m_near = adaptive_surface(_bump, x_range=(-3, 3), y_range=(-3, 3), view=near,
+                              pixel_tolerance=1.5, max_depth=7, min_depth=1)
+    assert m_far.triangle_count > 32
+    assert m_near.triangle_count > m_far.triangle_count

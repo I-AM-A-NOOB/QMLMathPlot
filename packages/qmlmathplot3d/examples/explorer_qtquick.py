@@ -58,10 +58,15 @@ class SurfaceExplorer(QObject):
         self._step = 0.0
         self._camera_distance = 9.0
         self._domain = 3.0
+        self._yaw = 28.0
+        self._pitch = 24.0
+        self._view_distance = 9.0
+        self._view_width = 900.0
+        self._view_height = 700.0
         self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
-        self._tolerance = 0.01
+        self._tolerance = 1.5
         self._max_depth = 7
         self._resolution = 24
         self._vertices = 0
@@ -148,6 +153,24 @@ class SurfaceExplorer(QObject):
     def cameraDistance(self) -> float:
         return self._camera_distance
 
+    @Slot(float, float, float, float, float)
+    def setCamera(self, yaw: float, pitch: float, distance: float,
+                  width: float, height: float) -> None:
+        """Update the sampling camera; rebuild surface/curve geometry after debounce."""
+        yaw, pitch = float(yaw), float(pitch)
+        distance = max(0.1, float(distance))
+        width = max(1.0, float(width))
+        height = max(1.0, float(height))
+        if (yaw, pitch, distance, width, height) == (
+            self._yaw, self._pitch, self._view_distance, self._view_width, self._view_height
+        ):
+            return
+        self._yaw, self._pitch = yaw, pitch
+        self._view_distance = distance
+        self._view_width, self._view_height = width, height
+        if self._mode in ("surface", "curve"):
+            self._rebuild(fit_camera=False)
+
     @Slot(str)
     def setMode(self, mode: str) -> None:
         if mode not in ("surface", "implicit", "curve"):
@@ -175,6 +198,9 @@ class SurfaceExplorer(QObject):
 
     @Slot()
     def rebuild(self) -> None:
+        self._rebuild(fit_camera=True)
+
+    def _rebuild(self, *, fit_camera: bool) -> None:
         try:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
@@ -193,20 +219,22 @@ class SurfaceExplorer(QObject):
                 resolution=self._resolution,
             )
         elif self._mode == "curve":
-            operations = plot_curve3d(fn, (-2.0 * math.pi, 2.0 * math.pi), _curve_view())
-            mesh = tube_mesh(operations, _curve_view(), line_width=3.0, sides=8)
+            view = self._camera_view()
+            operations = plot_curve3d(fn, (-2.0 * math.pi, 2.0 * math.pi), view)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=8)
         else:
             mesh = adaptive_surface(
                 fn,
                 x_range=(-self._domain, self._domain),
                 y_range=(-self._domain, self._domain),
-                tolerance=self._tolerance,
+                pixel_tolerance=self._tolerance,
                 max_depth=self._max_depth,
                 min_depth=1,
+                view=self._camera_view(),
             )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._geometry.set_mesh(mesh)
-        self._update_axes(mesh)
+        self._update_axes(mesh, fit_camera=fit_camera)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
@@ -214,7 +242,17 @@ class SurfaceExplorer(QObject):
         self.statsChanged.emit()
 
 
-    def _update_axes(self, mesh) -> None:
+    def _camera_view(self) -> CurveView3D:
+        yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)
+        d = self._view_distance
+        x = d * math.cos(pitch) * math.sin(yaw)
+        y = d * math.sin(pitch)
+        z = d * math.cos(pitch) * math.cos(yaw)
+        # Explorer scene coordinates are (X,Y,Z) = math (x,z,-y).
+        return CurveView3D(eye=(x, -z, y), target=(0.0, 0.0, 0.0), fov_deg=45.0,
+                           width=int(self._view_width), height=int(self._view_height))
+
+    def _update_axes(self, mesh, *, fit_camera: bool = True) -> None:
         # The requested domain is part of the visible volume even when the surface does
         # not reach its edge (e.g. a sphere inside bounds ±3); use it as an extent floor.
         max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
@@ -235,22 +273,12 @@ class SurfaceExplorer(QObject):
             self._labels = axes_labels(extent)
             self.rangeChanged.emit()
             self.labelsChanged.emit()
+        if not fit_camera:
+            return
         distance = max(3.0, max_abs / math.tan(math.radians(22.5)) * 1.15)
         if abs(distance - self._camera_distance) > 0.01:
             self._camera_distance = distance
             self.cameraDistanceChanged.emit()
-
-
-def _curve_view() -> CurveView3D:
-    yaw = math.radians(28.0)
-    pitch = math.radians(24.0)
-    distance = 9.0
-    x = distance * math.cos(pitch) * math.sin(yaw)
-    y = distance * math.sin(pitch)
-    z = distance * math.cos(pitch) * math.cos(yaw)
-    # Explorer scene coordinates are (X,Y,Z) = math (x,z,-y).
-    return CurveView3D(eye=(x, -z, y), target=(0.0, 0.0, 0.0),
-                       fov_deg=45.0, width=900, height=700)
 
 
 def _make_curve3d(text: str):

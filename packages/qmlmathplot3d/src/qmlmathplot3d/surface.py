@@ -14,7 +14,10 @@ from __future__ import annotations
 import math
 import struct
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
+
+if TYPE_CHECKING:
+    from .curves import CurveView3D
 
 __all__ = ["SurfaceMesh", "adaptive_surface"]
 
@@ -133,13 +136,16 @@ def adaptive_surface(
     tolerance: float = 0.01,
     max_depth: int = 7,
     min_depth: int = 1,
+    view: "CurveView3D | None" = None,
+    pixel_tolerance: float = 1.5,
 ) -> SurfaceMesh:
     """Build an adaptive triangulation of ``z = f(x, y)`` over a rectangular domain.
 
-    ``tolerance`` is an absolute z-error against the centre-fan triangle interpolation.
-    Cells split until the error is below it or ``max_depth`` is reached; the 2:1 balance
-    pass may split a cell further regardless of error to avoid T-junction cracks.  Non-finite
-    samples are skipped.
+    Without ``view`` the split criterion is the absolute z-error ``tolerance`` against the
+    centre-fan triangle interpolation.  With ``view`` it is the screen-space deviation of
+    the actual point from the interpolated point in pixels (``pixel_tolerance``), so zooming
+    in refines the mesh and zooming out coarsens it.  Either way the 2:1 balance pass avoids
+    T-junction cracks, and non-finite samples are skipped.
     """
     xmin, xmax = float(x_range[0]), float(x_range[1])
     ymin, ymax = float(y_range[0]), float(y_range[1])
@@ -147,6 +153,8 @@ def adaptive_surface(
         raise ValueError("x_range and y_range must be increasing and non-empty")
     if not math.isfinite(tolerance) or tolerance <= 0.0:
         raise ValueError("tolerance must be a positive finite number")
+    if view is not None and (not math.isfinite(pixel_tolerance) or pixel_tolerance <= 0.0):
+        raise ValueError("pixel_tolerance must be a positive finite number")
     if max_depth < 0 or min_depth < 0 or min_depth > max_depth or max_depth > 12:
         raise ValueError("require 0 <= min_depth <= max_depth <= 12")
 
@@ -213,16 +221,26 @@ def adaptive_surface(
                     return wa * az + wb * bz + wc * cz
             return zc
 
-        err = max(
-            abs(zb - (z00 + z10) * 0.5),
-            abs(zr - (z10 + z11) * 0.5),
-            abs(zt - (z01 + z11) * 0.5),
-            abs(zl - (z00 + z01) * 0.5),
-        )
         x0 = xmin + (xmax - xmin) * gx / n
         y0 = ymin + (ymax - ymin) * gy / n
         dx = (xmax - xmin) * step / n
         dy = (ymax - ymin) * step / n
+
+        def sample_error(x: float, y: float, za: float, zp: float) -> float:
+            if view is None:
+                return abs(za - zp)
+            pa, pp = view.project((x, y, za)), view.project((x, y, zp))
+            if pa is None or pp is None:
+                return 0.0
+            return math.hypot(pa[0] - pp[0], pa[1] - pp[1])
+
+        mid_x, mid_y = x0 + dx * 0.5, y0 + dy * 0.5
+        err = max(
+            sample_error(mid_x, y0, zb, (z00 + z10) * 0.5),
+            sample_error(x0 + dx, mid_y, zr, (z10 + z11) * 0.5),
+            sample_error(mid_x, y0 + dy, zt, (z01 + z11) * 0.5),
+            sample_error(x0, mid_y, zl, (z00 + z01) * 0.5),
+        )
         # Sample a 4x4 interior grid, not just the four quarter points: quarter points
         # can alias a periodic function (domain 13 for sin(x)cos(y) hit an exact phase
         # where the error vanished and the whole surface stopped at a 4-cell mesh).
@@ -231,15 +249,17 @@ def adaptive_surface(
                 z = sample_grid_float(x0 + u * dx, y0 + v * dy)
                 if not math.isfinite(z):
                     return math.inf
-                err = max(err, abs(z - fan_value(u, v)))
+                err = max(err, sample_error(x0 + u * dx, y0 + v * dy, z, fan_value(u, v)))
         return err
 
     root = _Node(0, 0, 0)
 
+    threshold = pixel_tolerance if view is not None else tolerance
+
     def build(node: _Node) -> None:
         if node.level >= max_depth:
             return
-        if node.level < min_depth or error(node) > tolerance:
+        if node.level < min_depth or error(node) > threshold:
             node.split()
             for child in node.children:  # type: ignore[union-attr]
                 build(child)

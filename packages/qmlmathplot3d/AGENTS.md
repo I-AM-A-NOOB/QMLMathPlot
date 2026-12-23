@@ -238,6 +238,13 @@ range change.  The old fixed ±3 surface domain is why changing between ordinary
 presets often did not alter the range.  `SurfaceExplorer.labels` is the QVariant list bound
 by the QML Repeater.
 
+Camera-aware sampling: `adaptive_surface(..., view=CurveView3D, pixel_tolerance=…)` measures
+screen-space deviation instead of world z error; zooming in refines, zooming out coarsens.
+The explorer debounces camera changes (180 ms) into `SurfaceExplorer.setCamera` and rebuilds
+surfaces/curves with the current orbit view; camera-distance auto-fit is skipped for
+camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
+now "max px err" (default 1.5).
+
 ## First milestones
 
 1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D

@@ -72,6 +72,7 @@ ApplicationWindow {
         resolutionSpin.value = explorer.resolution;
         domainSpin.value = explorer.domain;
         window.distance = explorer.cameraDistance;
+        cameraRefresh.restart();
         window.updateStatus();
     }
 
@@ -81,6 +82,17 @@ ApplicationWindow {
             window.distance = explorer.cameraDistance;
         }
     }
+
+    Timer {
+        id: cameraRefresh
+        interval: 180
+        repeat: false
+        onTriggered: explorer.setCamera(window.yaw, window.pitch, window.distance,
+                                        view3d.width, view3d.height)
+    }
+    onYawChanged: cameraRefresh.restart()
+    onPitchChanged: cameraRefresh.restart()
+    onDistanceChanged: cameraRefresh.restart()
 
     header: ToolBar {
         RowLayout {
@@ -122,13 +134,13 @@ ApplicationWindow {
                     window.draw();
                 }
             }
-            Label { text: "max z err"; visible: explorer.mode === "surface" }
+            Label { text: "max px err"; visible: explorer.mode === "surface" }
             Slider {
                 id: toleranceSlider
                 objectName: "toleranceSlider"
                 visible: explorer.mode === "surface"
                 Layout.preferredWidth: 120
-                from: 0.005; to: 0.20; stepSize: 0.005; value: explorer.tolerance
+                from: 0.5; to: 5.0; stepSize: 0.1; value: explorer.tolerance
                 onMoved: {
                     explorer.tolerance = value;
                     explorer.rebuild();
@@ -194,6 +206,8 @@ ApplicationWindow {
                 objectName: "view3d"
                 anchors.fill: parent
                 camera: camera
+                onWidthChanged: cameraRefresh.restart()
+                onHeightChanged: cameraRefresh.restart()
                 environment: SceneEnvironment {
                     clearColor: "#20242a"
                     backgroundMode: SceneEnvironment.Color
@@ -368,7 +382,7 @@ ApplicationWindow {
             wrapMode: TextEdit.Wrap
             text: "Event log:\n"
                   + "· drag over the view = orbit, wheel = zoom\n"
-                  + "· surface mode: max z err = error vs the centre-fan triangles (smaller = finer)\n"
+                  + "· surface mode: max px err = screen-space error vs the centre-fan triangles (smaller = finer)\n"
                   + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· implicit mode: F(x,y,z)=0 marching cubes; resolution = cells per axis\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
