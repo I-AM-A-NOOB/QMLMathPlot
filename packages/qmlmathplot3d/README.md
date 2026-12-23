@@ -4,5 +4,11 @@ A 3D mathematical plotting component for Qt Quick, developed alongside
 [QMLMathPlot](../../README.md). The design is informed by GeoGebra's 3D view, but the
 renderer and math protocol are independent.
 
-Status: **project scaffold**. No renderer or public API is implemented yet; see `AGENTS.md`
-for the architecture, licensing and the first milestones.
+Status: **project scaffold with a QtQuick3D PoC**. The renderer decision is mesh-first
+QtQuick3D with CPU geometry generation; see `AGENTS.md` for the PoC results and licensing.
+Run the self-contained surface PoC with:
+
+```bash
+uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64
+uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64 --gpu
+```

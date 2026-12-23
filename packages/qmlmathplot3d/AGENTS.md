@@ -35,31 +35,54 @@ full GeoGebra algebra kernel, 2D API compatibility, CPU renderer.
 
 ## Technology decisions (initial; revisit after the spike)
 
-### Renderer: custom QRhi first, QtQuick3D as a PoC/alternative
+### Renderer: QtQuick3D mesh-first; custom QRhi only for a raymarch/compute PoC
 
-Default plan: one `QQuickRhiItem` per 3D plot, custom QRhi renderer, reusing the patterns
-learned in QMLMathPlot (QSB baking, dynamic uniform buffer, pipeline budgets, offscreen
-`QQuickWidget` export).
+Decision after the 2026-12-23 PoC: **QtQuick3D is the default renderer**, with GGB-style
+geometry generated on the CPU and uploaded through `QQuick3DGeometry`. Custom QRhi is kept
+only as a side PoC for a per-pixel raymarch implicit surface or a compute-heavy sampler; do
+not maintain both as production renderers.
 
-Why not QtQuick3D as the foundation:
+Why QtQuick3D now fits: GeoGebra's own 3D path is mesh-based (`DrawSurface3D` adaptive
+triangles, `GeoImplicitSurface` marching cubes), so the renderer only needs triangles.
+QtQuick3D supplies camera, depth, MSAA, materials, lights, shadows, culling and the
+scene graph; the mathematical work stays in CPU geometry code that can be unit-tested
+against GGB oracles.
 
-- implicit surfaces need a per-pixel raymarch/analytic pipeline; QtQuick3D's material/scene
-  model is mesh- and PBR-oriented;
-- 3D curves need screen-space constant width and adaptive geometry;
-- axes/ticks/export need the same coordinate and test control as 2D;
-- a second scene-graph renderer would make implicit surfaces, depth and export hardest.
+PoC results (Windows, D3D11 and OpenGL, PySide6 6.12, 640x480 logical / DPR 1.5):
 
-QtQuick3D is still worth a short side-by-side spike for **parametric mesh surfaces** if a
-built-in PBR scene saves time; do not start both as production renderers. Decision gate:
-implicit surface prototype, depth/transparency, line width, offscreen export and
-dependency/licence cost.
+- `QQuick3DGeometry` works from Python: positions + normals + U16/U32 indices, bounds.
+- Dynamic updates need `geometry.update()` after `setVertexData`. `markAllDirty()` and
+  emitting `geometryChanged` alone produced zero pixel change in the PySide6 test;
+  `update()` changed ~32.5k sampled pixels. Remember this for every mesh refresh.
+- CPU mesh build (pure Python `struct` loop): N=64 ~8 ms, N=128 ~37 ms, N=256 ~89 ms;
+  first grab ~23-39 ms, steady grab ~15-20 ms (grab includes readback; machine-specific).
+  N=256 uses U32 indices; U16 overflows above 65,535 vertices.
+- `CustomMaterial` vertex-shader displacement works on D3D11 and OpenGL for a **fixed**
+  grid: upload a flat XZ grid and compute `y = f(x,z)` on the GPU (64x64 PoC: ~63k non-bg
+  pixels, same as the CPU mesh). It cannot refine topology or run Marching Cubes.
+- QtQuick3D exposes no general compute/indirect geometry pipeline. GPU adaptive
+  subdivision or marching cubes would need a separate `QQuickRhiItem`/custom RHI pass plus
+  readback or custom scene integration; not worth it for the first milestone.
+- `QQuickWidget` offscreen `grabFramebuffer()` works with `View3D` (32x32 sphere/mesh PoC:
+  ~30.9k non-bg pixels at 320x240), so the 2D export approach is viable.
+- Coordinate trap: QtQuick3D is Y-up; our math convention is Z-up. Map math `(x,y,z)` to
+  scene `(x,z,-y)` (and transform normals the same way) in the geometry adapter.
+- Winding trap: wrong index winding makes the mesh invisible under the default back-face
+  culling; use CCW triangles (or `cullMode: Material.NoCulling` only for diagnostics).
+- GPU timing note: the PoC timings include `grabToImage` readback; do not report them as
+  pure GPU frame time.
+
+Why not `CustomMaterial` as the main evaluation path: a vertex shader snippet must be a
+file per expression, and it only displaces a fixed grid. CPU geometry is required for
+adaptive tessellation, GGB semantics, picking and export; use GPU displacement only as a
+fixed-grid optimization later.
 
 ### Rendering pipelines (proposed)
 
 - `mesh`: explicit/parametric surfaces; CPU adaptive tessellation or compute displacement;
   triangle mesh with normal/depth; optional wireframe.
-- `implicit`: full-screen or bounded-box fragment shader raymarching `F` with domain/pole
-  guards, step budget and depth output; no triangle mesh.
+- `implicit`: CPU Marching Cubes first (GGB-aligned mesh); a raymarch fragment-shader
+  prototype is a separate side PoC, not the default until it proves a clear advantage.
 - `curves`: 3D polyline/tube with screen-space stroke expansion; depth tested.
 - `axes`: 3D lines + projected QML/2D labels; labels should not affect plot geometry.
 - Transparency is deferred until the opaque depth paths are correct.
@@ -142,13 +165,13 @@ Do **not** make matplotlib a core dependency or the reference renderer:
 
 ## First milestones
 
-1. **Spike (1-2 weeks)**: same scene in custom QRhi and QtQuick3D: `z = sin(x)cos(y)`,
-   implicit unit sphere, 3D helix, orbit camera, axes, PNG export. Record decision in this
-   file.
+1. **Spike (done for QtQuick3D mesh/GPU displacement; next: CPU implicit)**: QtQuick3D
+   custom geometry, fixed-grid GPU displacement, offscreen export and dynamic update are
+   validated; Marching Cubes and 3D curve width remain.
 2. **Core skeleton**: `Plot3D`, `Camera3D`, `Program3D`, `ProgramSource`, one mesh surface
    pipeline, `PlotView3D`, offscreen export.
-3. **Implicit**: raymarch `F(x,y,z)=0` with domain/pole guards and depth; image tests against
-   known spheres/cones.
+3. **Implicit**: CPU Marching Cubes `F(x,y,z)=0` first; image tests against known
+   spheres/cones; consider raymarch only as a side comparison.
 4. **Curves**: 3D parametric/explicit curves with constant screen width; pan/zoom/reuse.
 5. **Furniture**: 3D axes/grid + projected labels; tick policy; export parity.
 6. **Only then**: transparency, picking, CPU/software, matplotlib adapter, extra surfaces.
