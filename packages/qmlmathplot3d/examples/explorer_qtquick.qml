@@ -70,6 +70,7 @@ ApplicationWindow {
         toleranceSlider.value = explorer.tolerance;
         depthSpin.value = explorer.maxDepth;
         resolutionSpin.value = explorer.resolution;
+        domainSpin.value = explorer.domain;
         window.distance = explorer.cameraDistance;
         window.updateStatus();
     }
@@ -142,6 +143,17 @@ ApplicationWindow {
                 from: 1; to: 9; value: explorer.maxDepth
                 onValueModified: {
                     explorer.maxDepth = value;
+                    explorer.rebuild();
+                    window.updateStatus();
+                }
+            }
+            Label { text: "domain ±" }
+            SpinBox {
+                id: domainSpin
+                objectName: "domainSpin"
+                from: 1; to: 20; value: explorer.domain
+                onValueModified: {
+                    explorer.domain = value;
                     explorer.rebuild();
                     window.updateStatus();
                 }
@@ -312,6 +324,7 @@ ApplicationWindow {
                 Repeater {
                     model: explorer.labels
                     delegate: Text {
+                        objectName: "axisLabel"
                         required property var modelData
                         text: modelData.text
                         color: modelData.color

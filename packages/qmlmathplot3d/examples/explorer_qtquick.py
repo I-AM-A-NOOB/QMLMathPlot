@@ -42,6 +42,7 @@ class SurfaceExplorer(QObject):
     rangeChanged = Signal()
     labelsChanged = Signal()
     cameraDistanceChanged = Signal()
+    domainChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
@@ -56,6 +57,7 @@ class SurfaceExplorer(QObject):
         self._extent = 0.0
         self._step = 0.0
         self._camera_distance = 9.0
+        self._domain = 3.0
         self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
@@ -123,6 +125,17 @@ class SurfaceExplorer(QObject):
     def buildMs(self) -> float:
         return self._build_ms
 
+    @Property(float, notify=domainChanged)
+    def domain(self) -> float:
+        return self._domain
+
+    @domain.setter
+    def domain(self, value: float) -> None:
+        value = max(0.5, min(20.0, float(value)))
+        if value != self._domain:
+            self._domain = value
+            self.domainChanged.emit()
+
     @Property(float, notify=rangeChanged)
     def range(self) -> float:
         return self._extent
@@ -175,7 +188,8 @@ class SurfaceExplorer(QObject):
         if self._mode == "implicit":
             mesh = implicit_surface(
                 fn,
-                bounds=((-3.0, -3.0, -3.0), (3.0, 3.0, 3.0)),
+                bounds=((-self._domain, -self._domain, -self._domain),
+                        (self._domain, self._domain, self._domain)),
                 resolution=self._resolution,
             )
         elif self._mode == "curve":
@@ -184,8 +198,8 @@ class SurfaceExplorer(QObject):
         else:
             mesh = adaptive_surface(
                 fn,
-                x_range=(-3.0, 3.0),
-                y_range=(-3.0, 3.0),
+                x_range=(-self._domain, self._domain),
+                y_range=(-self._domain, self._domain),
                 tolerance=self._tolerance,
                 max_depth=self._max_depth,
                 min_depth=1,
@@ -201,7 +215,13 @@ class SurfaceExplorer(QObject):
 
 
     def _update_axes(self, mesh) -> None:
-        extent, step = nice_range(mesh.bounds_min, mesh.bounds_max)
+        # The requested domain is part of the visible volume even when the surface does
+        # not reach its edge (e.g. a sphere inside bounds ±3); use it as an extent floor.
+        max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
+                       if math.isfinite(v)), default=0.0)
+        max_abs = max(max_abs, self._domain)
+        extent, step = nice_range((-max_abs, -max_abs, -max_abs),
+                                  (max_abs, max_abs, max_abs))
         if extent != self._extent or step != self._step:
             self._extent, self._step = extent, step
             if self._grid_geometry is not None:
@@ -215,8 +235,6 @@ class SurfaceExplorer(QObject):
             self._labels = axes_labels(extent)
             self.rangeChanged.emit()
             self.labelsChanged.emit()
-        max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
-                       if math.isfinite(v)), default=1.0)
         distance = max(3.0, max_abs / math.tan(math.radians(22.5)) * 1.15)
         if abs(distance - self._camera_distance) > 0.01:
             self._camera_distance = distance
