@@ -72,6 +72,8 @@ class SurfaceExplorer(QObject):
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0
+        self._callable_key: tuple[str, str] | None = None
+        self._callable = None
 
     @Property(str, notify=expressionChanged)
     def expression(self) -> str:
@@ -164,7 +166,9 @@ class SurfaceExplorer(QObject):
         self._view_distance = distance
         self._view_width, self._view_height = width, height
         if interactive:
-            if self._mesh is not None:
+            if self._mode in ("surface", "curve"):
+                self._rebuild(coarse=True)
+            elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return
         if self._mode in ("surface", "curve"):
@@ -201,12 +205,20 @@ class SurfaceExplorer(QObject):
     def rebuild(self) -> None:
         self._rebuild()
 
-    def _rebuild(self) -> None:
-        try:
+    def _callable_for_current(self):
+        key = (self._mode, self._expression)
+        if key != self._callable_key or self._callable is None:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
             else:
                 fn = _make_function(self._expression, implicit=self._mode == "implicit")
+            self._callable_key = key
+            self._callable = fn
+        return self._callable
+
+    def _rebuild(self, *, coarse: bool = False) -> None:
+        try:
+            fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
             self._error = str(exc)
             self.errorChanged.emit()
@@ -228,13 +240,20 @@ class SurfaceExplorer(QObject):
             mesh = tube_mesh(operations, view, line_width=3.0, sides=8)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
-            # domain: the adaptive surface follows the camera scale.
+            # domain: the adaptive surface follows the camera scale.  During an orbit/zoom
+            # gesture use a coarse (depth <= 4, ~4x pixel error) mesh at ~20 Hz; the final
+            # full-quality mesh is built when the gesture stops.
+            tolerance = self._tolerance
+            depth = self._max_depth
+            if coarse:
+                tolerance = max(tolerance * 4.0, 4.0)
+                depth = min(depth, 4)
             mesh = adaptive_surface(
                 fn,
                 x_range=(-ex, ex),
                 y_range=(-ey, ey),
-                pixel_tolerance=self._tolerance,
-                max_depth=self._max_depth,
+                pixel_tolerance=tolerance,
+                max_depth=depth,
                 min_depth=1,
                 view=self._camera_view(),
             )
@@ -247,7 +266,6 @@ class SurfaceExplorer(QObject):
         self._error = ""
         self.errorChanged.emit()
         self.statsChanged.emit()
-
 
     def _camera_view(self) -> CurveView3D:
         yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)

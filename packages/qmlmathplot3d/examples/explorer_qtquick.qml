@@ -87,11 +87,11 @@ ApplicationWindow {
         cameraDirty = true;
         refineTimer.restart();
     }
-    // Live range refresh (~20 Hz) while orbiting/zooming: axes extents, tick step and
-    // labels follow the camera without rebuilding the adaptive mesh every event.
+    // Live range + coarse surface refresh (~30 Hz) while orbiting/zooming: axes, ticks,
+    // labels and a depth<=4 surface follow the camera; the full mesh refines after release.
     Timer {
         id: liveCameraTimer
-        interval: 50
+        interval: 33
         repeat: true
         running: window.cameraDirty
         onTriggered: explorer.setCamera(window.yaw, window.pitch, window.distance,

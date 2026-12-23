@@ -262,10 +262,12 @@ surfaces/curves with the current orbit view; camera-distance auto-fit is skipped
 camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
 now "max px err" (default 1.5).
 
-Camera event refresh is split: `setCamera(..., interactive=True)` (from a 50 ms repeating
-timer while orbiting/zooming) only rebuilds axes/grid/labels; `interactive=False` (180 ms
-after the gesture) rebuilds the adaptive surface/curve.  This keeps the visible axis range
-live at ~20 Hz without rebuilding the adaptive mesh on every mouse/wheel event.
+Camera event refresh is split: `setCamera(..., interactive=True)` (from a 33 ms repeating
+timer while orbiting/zooming) rebuilds axes/grid/labels and a **coarse** surface (depth <=
+4, ~4x pixel error, ~9.5 ms for the default `sin(x)cos(y)`); `interactive=False` (180 ms
+after the gesture) rebuilds the full-quality mesh (~126 ms for the same surface).  Parsed
+Python callables are cached per expression/mode.  The full mesh build is the bottleneck,
+not QtQuick3D geometry upload.
 
 ## First milestones
 
