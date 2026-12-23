@@ -80,6 +80,49 @@ def bar_mesh(segments: Iterable[tuple[Point, Point]], radius: float,
     return _mesh(positions, normals, indices)
 
 
+def _extents3(extent: float | tuple[float, float, float]) -> tuple[float, float, float]:
+    if isinstance(extent, (int, float)):
+        e = float(extent)
+        if e <= 0.0:
+            raise ValueError("extent must be positive")
+        return (e, e, e)
+    if len(extent) != 3 or any(float(v) <= 0.0 for v in extent):
+        raise ValueError("extent tuple must contain three positive values")
+    return (float(extent[0]), float(extent[1]), float(extent[2]))
+
+
+def _nice_step_leq(value: float) -> float:
+    """Largest 1/2/5 * 10^n not exceeding ``value`` (GeoGebra's tick rule)."""
+    exponent = math.floor(math.log10(value))
+    scale = 10.0 ** exponent
+    fraction = value / scale
+    if fraction > 5.0:
+        return 5.0 * scale
+    if fraction > 2.0:
+        return 2.0 * scale
+    return scale
+
+
+def camera_axis_layout(distance: float, fov_deg: float, width: int, height: int,
+                       *, target_pixels: float = 100.0) -> tuple[tuple[float, float, float], float]:
+    """Axis extents and tick step that follow the camera scale.
+
+    Mirrors GGB's clipping-cube bounds and ``setAxesIntervals`` rule: the visible
+    half-extent comes from the world size of the viewport at the target distance, and
+    the major tick step is the largest 1/2/5 * 10^n at most ``target_pixels`` apart.
+    """
+    if distance <= 0.0 or width <= 0 or height <= 0 or not (1.0 < fov_deg < 179.0):
+        raise ValueError("invalid camera layout parameters")
+    world_per_pixel = 2.0 * distance * math.tan(math.radians(fov_deg) * 0.5) / height
+    half_width = width * world_per_pixel * 0.5
+    half_height = height * world_per_pixel * 0.5
+    step = _nice_step_leq(target_pixels * world_per_pixel)
+    ex = math.ceil(half_width / step - 1e-9) * step
+    ey = ex
+    ez = math.ceil(half_height / step - 1e-9) * step
+    return (ex, ey, ez), float(step)
+
+
 def nice_range(bounds_min: Point, bounds_max: Point) -> tuple[float, float]:
     """Pick a symmetric axis extent and a 1/2/5 tick step covering a mesh's bounds.
 
@@ -133,51 +176,65 @@ def _tick_bands(axis: str, extent: float, step: float,
     return segments
 
 
-def axes_meshes(extent: float = 3.0, *, axis_radius: float = 0.012) -> dict[str, SurfaceMesh]:
+def axes_meshes(extent: float | tuple[float, float, float] = 3.0, *,
+                axis_radius: float = 0.012) -> dict[str, SurfaceMesh]:
     """Return one mesh per coordinate axis (main line only; see axis_ticks_meshes)."""
-    if extent <= 0.0:
-        raise ValueError("extent must be positive")
+    ex, ey, ez = _extents3(extent)
     if axis_radius <= 0.0:
         raise ValueError("axis_radius must be positive")
     return {
-        "x": bar_mesh([((-extent, 0.0, 0.0), (extent, 0.0, 0.0))], axis_radius),
-        "y": bar_mesh([((0.0, -extent, 0.0), (0.0, extent, 0.0))], axis_radius),
-        "z": bar_mesh([((0.0, 0.0, -extent), (0.0, 0.0, extent))], axis_radius),
+        "x": bar_mesh([((-ex, 0.0, 0.0), (ex, 0.0, 0.0))], axis_radius),
+        "y": bar_mesh([((0.0, -ey, 0.0), (0.0, ey, 0.0))], axis_radius),
+        "z": bar_mesh([((0.0, 0.0, -ez), (0.0, 0.0, ez))], axis_radius),
     }
 
 
-def axis_ticks_meshes(extent: float = 3.0, *, step: float = 1.0,
+def axis_ticks_meshes(extent: float | tuple[float, float, float] = 3.0, *,
+                      step: float = 1.0,
                       tick_radius: float = 0.017,
                       tick_length: float = 0.12) -> dict[str, SurfaceMesh]:
     """Light-coloured tick bands along each axis (no perpendicular tick bars)."""
-    if extent <= 0.0 or step <= 0.0:
-        raise ValueError("extent and step must be positive")
+    ex, ey, ez = _extents3(extent)
+    if step <= 0.0:
+        raise ValueError("step must be positive")
     if tick_radius <= 0.0 or tick_length <= 0.0:
         raise ValueError("tick_radius and tick_length must be positive")
     return {
-        axis: bar_mesh(_tick_bands(axis, extent, step, tick_length), tick_radius)
-        for axis in ("x", "y", "z")
+        "x": bar_mesh(_tick_bands("x", ex, step, tick_length), tick_radius),
+        "y": bar_mesh(_tick_bands("y", ey, step, tick_length), tick_radius),
+        "z": bar_mesh(_tick_bands("z", ez, step, tick_length), tick_radius),
     }
 
 
-def grid_mesh(extent: float = 3.0, *, step: float = 1.0,
+def grid_mesh(extent: float | tuple[float, float, float] = 3.0, *, step: float = 1.0,
               radius: float = 0.004) -> SurfaceMesh:
     """Return the z=0 grid lines (the two axes are omitted)."""
-    if extent <= 0.0 or step <= 0.0:
-        raise ValueError("extent and step must be positive")
+    ex, ey, _ = _extents3(extent)
+    if step <= 0.0:
+        raise ValueError("step must be positive")
     segments: list[tuple[Point, Point]] = []
-    count = int(math.floor(extent / step + 1e-9))
-    for k in range(-count, count + 1):
+    nx = int(math.floor(ex / step + 1e-9))
+    ny = int(math.floor(ey / step + 1e-9))
+    for k in range(-nx, nx + 1):
         if k == 0:
             continue
-        value = k * step
-        segments.append(((-extent, value, 0.0), (extent, value, 0.0)))
-        segments.append(((value, -extent, 0.0), (value, extent, 0.0)))
+        segments.append(((k * step, -ey, 0.0), (k * step, ey, 0.0)))
+    for k in range(-ny, ny + 1):
+        if k == 0:
+            continue
+        segments.append(((-ex, k * step, 0.0), (ex, k * step, 0.0)))
     return bar_mesh(segments, radius)
 
 
-def axes_labels(extent: float = 3.0) -> list[dict[str, object]]:
-    """Axis names and a few tick labels, in math and QtQuick3D scene coordinates."""
+def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
+                step: float | None = None) -> list[dict[str, object]]:
+    """Axis names and tick labels, in math and QtQuick3D scene coordinates.
+
+    With ``step`` set, every multiple of ``step`` within each axis extent gets a label
+    (origin labelled once); without it the old endpoint-only labels are kept.
+    """
+    ex, ey, ez = _extents3(extent)
+    extents = {"x": ex, "y": ey, "z": ez}
     labels: list[dict[str, object]] = []
 
     def add(x: float, y: float, z: float, text: str, color: str) -> None:
@@ -187,14 +244,30 @@ def axes_labels(extent: float = 3.0) -> list[dict[str, object]]:
             "sx": x, "sy": z, "sz": -y,
         })
 
+    def axis_point(axis: str, value: float) -> tuple[float, float, float]:
+        if axis == "x":
+            return (value, 0.0, 0.0)
+        if axis == "y":
+            return (0.0, value, 0.0)
+        return (0.0, 0.0, value)
+
     for axis, (x, y, z) in (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)),
                             ("z", (0.0, 0.0, 1.0))):
         color = _AXIS_COLORS[axis]
-        offset = max(0.15, extent * 0.12)
-        add(x * (extent + offset), y * (extent + offset), z * (extent + offset),
+        e = extents[axis]
+        offset = max(0.15, e * 0.12)
+        add(x * (e + offset), y * (e + offset), z * (e + offset),
             axis.upper(), color)
-        add(x * -extent, y * -extent, z * -extent, f"{-extent:g}", "#c8ccd2")
-        add(x * extent, y * extent, z * extent, f"{extent:g}", "#c8ccd2")
+        if step is None:
+            add(x * -e, y * -e, z * -e, f"{-e:g}", "#c8ccd2")
+            add(x * e, y * e, z * e, f"{e:g}", "#c8ccd2")
+        else:
+            count = int(math.floor(e / step + 1e-9))
+            for k in range(-count, count + 1):
+                if k == 0:
+                    continue
+                px, py, pz = axis_point(axis, k * step)
+                add(px, py, pz, f"{k * step:g}", "#c8ccd2")
     # one origin label
     add(0.0, 0.0, 0.0, "0", "#c8ccd2")
     return labels

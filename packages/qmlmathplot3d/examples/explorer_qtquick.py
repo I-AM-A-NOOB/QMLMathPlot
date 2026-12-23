@@ -22,9 +22,9 @@ from qmlmathplot3d import (
     axes_labels,
     axes_meshes,
     axis_ticks_meshes,
+    camera_axis_layout,
     grid_mesh,
     implicit_surface,
-    nice_range,
     plot_curve3d,
     tube_mesh,
 )
@@ -63,6 +63,8 @@ class SurfaceExplorer(QObject):
         self._view_distance = 9.0
         self._view_width = 900.0
         self._view_height = 700.0
+        self._mesh = None
+        self._layout: tuple[tuple[float, float, float], float] | None = None
         self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
@@ -170,6 +172,8 @@ class SurfaceExplorer(QObject):
         self._view_width, self._view_height = width, height
         if self._mode in ("surface", "curve"):
             self._rebuild(fit_camera=False)
+        elif self._mesh is not None:
+            self._update_axes(self._mesh, fit_camera=False)
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
@@ -233,6 +237,7 @@ class SurfaceExplorer(QObject):
                 view=self._camera_view(),
             )
         self._build_ms = (time.perf_counter() - started) * 1000.0
+        self._mesh = mesh
         self._geometry.set_mesh(mesh)
         self._update_axes(mesh, fit_camera=fit_camera)
         self._vertices = mesh.vertex_count
@@ -253,32 +258,37 @@ class SurfaceExplorer(QObject):
                            width=int(self._view_width), height=int(self._view_height))
 
     def _update_axes(self, mesh, *, fit_camera: bool = True) -> None:
-        # The requested domain is part of the visible volume even when the surface does
-        # not reach its edge (e.g. a sphere inside bounds ±3); use it as an extent floor.
-        max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
-                       if math.isfinite(v)), default=0.0)
-        max_abs = max(max_abs, self._domain)
-        extent, step = nice_range((-max_abs, -max_abs, -max_abs),
-                                  (max_abs, max_abs, max_abs))
-        if extent != self._extent or step != self._step:
-            self._extent, self._step = extent, step
+        # GGB follows the clipping-cube/view scale: the visible world half-extents come
+        # from the camera and viewport, and tick spacing is the 1/2/5 rule for ~100 px.
+        # The data domain is only a camera-fit input, not an axis extent.
+        if fit_camera:
+            max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
+                           if math.isfinite(v)), default=0.0)
+            max_abs = max(max_abs, 0.1)
+            distance = max(0.5, max_abs / math.tan(math.radians(22.5)) * 1.15)
+            if abs(distance - self._camera_distance) > 0.01:
+                self._camera_distance = distance
+                self._view_distance = distance
+                self.cameraDistanceChanged.emit()
+        extents, step = camera_axis_layout(
+            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
+        )
+        layout = (extents, step)
+        if layout != self._layout:
+            self._layout = layout
+            self._extent = max(extents)
+            self._step = step
             if self._grid_geometry is not None:
-                self._grid_geometry.set_mesh(grid_mesh(extent, step=step))
-            axes = axes_meshes(extent)
-            ticks = axis_ticks_meshes(extent, step=step)
+                self._grid_geometry.set_mesh(grid_mesh(extents, step=step))
+            axes = axes_meshes(extents)
+            ticks = axis_ticks_meshes(extents, step=step)
             for name, geometry in self._axis_geometries.items():
                 geometry.set_mesh(axes[name])
             for name, geometry in self._tick_geometries.items():
                 geometry.set_mesh(ticks[name])
-            self._labels = axes_labels(extent)
+            self._labels = axes_labels(extents, step=step)
             self.rangeChanged.emit()
             self.labelsChanged.emit()
-        if not fit_camera:
-            return
-        distance = max(3.0, max_abs / math.tan(math.radians(22.5)) * 1.15)
-        if abs(distance - self._camera_distance) > 0.01:
-            self._camera_distance = distance
-            self.cameraDistanceChanged.emit()
 
 
 def _make_curve3d(text: str):

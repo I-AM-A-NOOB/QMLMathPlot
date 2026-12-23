@@ -7,7 +7,15 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
-from .axes import axes_labels, axes_meshes, axis_ticks_meshes, bar_mesh, grid_mesh, nice_range
+from .axes import (
+    axes_labels,
+    axes_meshes,
+    axis_ticks_meshes,
+    bar_mesh,
+    camera_axis_layout,
+    grid_mesh,
+    nice_range,
+)
 from .curves import CurveView3D, plot_curve3d, tube_mesh
 from .implicit import implicit_surface
 from .surface import SurfaceMesh, adaptive_surface
@@ -15,7 +23,7 @@ from .surface import SurfaceMesh, adaptive_surface
 __all__ = ["__version__", "CurveView3D", "SurfaceMesh", "adaptive_surface", "implicit_surface",
            "plot_curve3d", "tube_mesh", "axes_labels", "axes_meshes", "axis_ticks_meshes",
            "bar_mesh",
-           "grid_mesh", "nice_range", "SurfaceGeometry"]
+           "grid_mesh", "nice_range", "camera_axis_layout", "SurfaceGeometry"]
 
 
 def __getattr__(name: str):

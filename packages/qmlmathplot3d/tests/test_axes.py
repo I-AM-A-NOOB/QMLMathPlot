@@ -6,6 +6,7 @@ from qmlmathplot3d import (
     axes_meshes,
     axis_ticks_meshes,
     bar_mesh,
+    camera_axis_layout,
     grid_mesh,
     nice_range,
 )
@@ -70,3 +71,23 @@ def test_nice_range_covers_bounds_with_nice_steps() -> None:
     assert nice_range((-2.1, -1.0, -2.1), (2.1, 1.0, 2.1)) == (3.0, 1.0)
     assert nice_range((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1)) == (0.1, 0.05)
     assert nice_range((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) == (1.0, 0.5)
+
+
+def test_camera_axis_layout_follows_zoom():
+    extents, step = camera_axis_layout(8.33, 45.0, 900, 700)
+    assert extents == pytest.approx((4.5, 4.5, 3.5))
+    assert step == pytest.approx(0.5)
+    near_extents, near_step = camera_axis_layout(4.0, 45.0, 900, 700)
+    assert near_extents == pytest.approx((2.2, 2.2, 1.8))
+    assert near_step == pytest.approx(0.2)
+    far_extents, far_step = camera_axis_layout(15.0, 45.0, 900, 700)
+    assert far_extents == pytest.approx((8.0, 8.0, 7.0))
+    assert far_step == pytest.approx(1.0)
+
+
+def test_axes_labels_can_include_tick_values():
+    labels = axes_labels((2.0, 2.0, 1.0), step=0.5)
+    texts = [entry["text"] for entry in labels]
+    assert texts.count("0") == 1
+    assert "2" in texts and "-2" in texts
+    assert "1" in texts and "-1" in texts

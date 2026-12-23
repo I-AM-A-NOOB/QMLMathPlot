@@ -238,6 +238,21 @@ range change.  The old fixed ±3 surface domain is why changing between ordinary
 presets often did not alter the range.  `SurfaceExplorer.labels` is the QVariant list bound
 by the QML Repeater.
 
+GeoGebra 3D axis behaviour (`EuclidianView3D.viewChangedOwnDrawables` /
+`DrawAxis3D` / `EuclidianView.setAxesIntervals`):
+
+- zoom/translate recompute the clipping-cube min/max from viewport half-size divided by
+  x/y/z scales (`DrawClippingCube3D.doUpdateMinMax`); each axis draws that visible extent;
+- the major tick interval is `maxPix = 100` -> `units = 100 / scale` rounded down to
+  1/2/5 * 10^n (so roughly 50-100 px between labels);
+- pure rotation does not change the axis min/max/tick interval; `updateAxesDecoration`
+  only recomputes label offsets from the projected axis direction.
+
+Our explorer uses `camera_axis_layout(distance, fov, width, height)` to derive per-axis
+extents (`x/y` from viewport width, `z` from height) and the 1/2/5 step from the camera
+distance; `axes_labels(..., step=...)` now labels every major tick. Zooming in/out changes
+axis extent/ticks; orbit keeps them and lets the projected labels move.
+
 Camera-aware sampling: `adaptive_surface(..., view=CurveView3D, pixel_tolerance=…)` measures
 screen-space deviation instead of world z error; zooming in refines, zooming out coarsens.
 The explorer debounces camera changes (180 ms) into `SurfaceExplorer.setCamera` and rebuilds
