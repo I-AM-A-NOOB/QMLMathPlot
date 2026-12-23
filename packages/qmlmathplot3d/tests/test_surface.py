@@ -102,3 +102,13 @@ def test_two_sided_pack_negates_normals_and_reverses_winding() -> None:
     front = struct.unpack_from("<3I", front_idx, 0)
     back = struct.unpack_from("<3I", both_idx, len(front_idx))
     assert back == (count + front[0], count + front[2], count + front[1])
+
+
+def test_periodic_surface_does_not_alias_at_domain_13() -> None:
+    # Quarter-point sampling hit an exact phase for sin(x)*cos(y) on [-13,13]^2 and
+    # stopped at a 4-cell mesh with a false z range of ±0.42.
+    mesh = adaptive_surface(_bump, x_range=(-13, 13), y_range=(-13, 13),
+                            tolerance=0.01, max_depth=7, min_depth=1)
+    assert mesh.triangle_count > 1000
+    assert mesh.bounds_min[2] < -0.95
+    assert mesh.bounds_max[2] > 0.95

@@ -223,11 +223,15 @@ def adaptive_surface(
         y0 = ymin + (ymax - ymin) * gy / n
         dx = (xmax - xmin) * step / n
         dy = (ymax - ymin) * step / n
-        for u, v in ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)):
-            z = sample_grid_float(x0 + u * dx, y0 + v * dy)
-            if not math.isfinite(z):
-                return math.inf
-            err = max(err, abs(z - fan_value(u, v)))
+        # Sample a 4x4 interior grid, not just the four quarter points: quarter points
+        # can alias a periodic function (domain 13 for sin(x)cos(y) hit an exact phase
+        # where the error vanished and the whole surface stopped at a 4-cell mesh).
+        for u in (0.2, 0.4, 0.6, 0.8):
+            for v in (0.2, 0.4, 0.6, 0.8):
+                z = sample_grid_float(x0 + u * dx, y0 + v * dy)
+                if not math.isfinite(z):
+                    return math.inf
+                err = max(err, abs(z - fan_value(u, v)))
         return err
 
     root = _Node(0, 0, 0)
