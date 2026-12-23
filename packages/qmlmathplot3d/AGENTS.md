@@ -260,6 +260,11 @@ surfaces/curves with the current orbit view; camera-distance auto-fit is skipped
 camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
 now "max px err" (default 1.5).
 
+Camera event refresh is split: `setCamera(..., interactive=True)` (from a 50 ms repeating
+timer while orbiting/zooming) only rebuilds axes/grid/labels; `interactive=False` (180 ms
+after the gesture) rebuilds the adaptive surface/curve.  This keeps the visible axis range
+live at ~20 Hz without rebuilding the adaptive mesh on every mouse/wheel event.
+
 ## First milestones
 
 1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D

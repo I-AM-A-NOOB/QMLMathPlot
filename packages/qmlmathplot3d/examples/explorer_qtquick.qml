@@ -42,6 +42,7 @@ ApplicationWindow {
     property real yaw: 28.0
     property real pitch: 24.0
     property real distance: 9.0
+    property bool cameraDirty: false
 
     function cameraX() { return distance * Math.cos(pitch * Math.PI / 180) * Math.sin(yaw * Math.PI / 180); }
     function cameraY() { return distance * Math.sin(pitch * Math.PI / 180); }
@@ -72,7 +73,7 @@ ApplicationWindow {
         resolutionSpin.value = explorer.resolution;
         domainSpin.value = explorer.domain;
         window.distance = explorer.cameraDistance;
-        cameraRefresh.restart();
+        cameraMoved();
         window.updateStatus();
     }
 
@@ -83,16 +84,34 @@ ApplicationWindow {
         }
     }
 
+    function cameraMoved() {
+        cameraDirty = true;
+        refineTimer.restart();
+    }
+    // Live range refresh (~20 Hz) while orbiting/zooming: axes extents, tick step and
+    // labels follow the camera without rebuilding the adaptive mesh every event.
     Timer {
-        id: cameraRefresh
+        id: liveCameraTimer
+        interval: 50
+        repeat: true
+        running: window.cameraDirty
+        onTriggered: explorer.setCamera(window.yaw, window.pitch, window.distance,
+                                        view3d.width, view3d.height, true)
+    }
+    // Once the gesture stops, refine the adaptive surface/curve for the final camera.
+    Timer {
+        id: refineTimer
         interval: 180
         repeat: false
-        onTriggered: explorer.setCamera(window.yaw, window.pitch, window.distance,
-                                        view3d.width, view3d.height)
+        onTriggered: {
+            window.cameraDirty = false;
+            explorer.setCamera(window.yaw, window.pitch, window.distance,
+                               view3d.width, view3d.height, false);
+        }
     }
-    onYawChanged: cameraRefresh.restart()
-    onPitchChanged: cameraRefresh.restart()
-    onDistanceChanged: cameraRefresh.restart()
+    onYawChanged: cameraMoved()
+    onPitchChanged: cameraMoved()
+    onDistanceChanged: cameraMoved()
 
     header: ToolBar {
         RowLayout {
@@ -206,8 +225,8 @@ ApplicationWindow {
                 objectName: "view3d"
                 anchors.fill: parent
                 camera: camera
-                onWidthChanged: cameraRefresh.restart()
-                onHeightChanged: cameraRefresh.restart()
+                onWidthChanged: cameraMoved()
+                onHeightChanged: cameraMoved()
                 environment: SceneEnvironment {
                     clearColor: "#20242a"
                     backgroundMode: SceneEnvironment.Color

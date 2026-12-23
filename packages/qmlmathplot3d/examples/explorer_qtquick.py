@@ -155,21 +155,31 @@ class SurfaceExplorer(QObject):
     def cameraDistance(self) -> float:
         return self._camera_distance
 
-    @Slot(float, float, float, float, float)
+    @Slot(float, float, float, float, float, bool)
     def setCamera(self, yaw: float, pitch: float, distance: float,
-                  width: float, height: float) -> None:
-        """Update the sampling camera; rebuild surface/curve geometry after debounce."""
+                  width: float, height: float, interactive: bool = False) -> None:
+        """Update the sampling camera.
+
+        ``interactive`` refreshes the visible axis range/ticks immediately while a drag or
+        wheel is in progress but defers the expensive mesh rebuild; call with
+        ``interactive=False`` when the gesture stops to refine the surface/curve.
+        """
         yaw, pitch = float(yaw), float(pitch)
         distance = max(0.1, float(distance))
         width = max(1.0, float(width))
         height = max(1.0, float(height))
-        if (yaw, pitch, distance, width, height) == (
+        changed = (yaw, pitch, distance, width, height) != (
             self._yaw, self._pitch, self._view_distance, self._view_width, self._view_height
-        ):
+        )
+        if not changed and interactive:
             return
         self._yaw, self._pitch = yaw, pitch
         self._view_distance = distance
         self._view_width, self._view_height = width, height
+        if interactive:
+            if self._mesh is not None:
+                self._update_axes(self._mesh, fit_camera=False)
+            return
         if self._mode in ("surface", "curve"):
             self._rebuild(fit_camera=False)
         elif self._mesh is not None:
