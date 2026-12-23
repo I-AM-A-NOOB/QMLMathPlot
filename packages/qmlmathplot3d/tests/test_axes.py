@@ -1,16 +1,27 @@
 from __future__ import annotations
 
 import pytest
-from qmlmathplot3d import axes_labels, axes_meshes, bar_mesh, grid_mesh
+from qmlmathplot3d import axes_labels, axes_meshes, axis_ticks_meshes, bar_mesh, grid_mesh
 
 
-def test_axis_meshes_contain_lines_and_ticks() -> None:
-    meshes = axes_meshes(3.0, step=1.0)
+def test_axis_meshes_are_lines_and_tick_bands_stay_on_the_axis() -> None:
+    meshes = axes_meshes(3.0)
     assert set(meshes) == {"x", "y", "z"}
-    for mesh in meshes.values():
-        assert mesh.vertex_count > 0
-        assert mesh.triangle_count > 0
-        assert mesh.bounds_min[0] <= mesh.bounds_max[0]
+    x_axis = meshes["x"]
+    assert x_axis.vertex_count > 0
+    # No perpendicular tick bars: the x-axis tube stays thin in y/z.
+    assert x_axis.bounds_min[1] > -0.013 and x_axis.bounds_max[1] < 0.013
+    assert x_axis.bounds_min[2] > -0.012 and x_axis.bounds_max[2] < 0.012
+
+    ticks = axis_ticks_meshes(3.0, step=1.0)
+    assert set(ticks) == {"x", "y", "z"}
+    x_ticks = ticks["x"]
+    assert x_ticks.vertex_count > 0
+    assert x_ticks.bounds_min[0] == pytest.approx(-3.0)
+    assert x_ticks.bounds_max[0] == pytest.approx(3.0)
+    # Tick bands are along the axis, not perpendicular bars.
+    assert x_ticks.bounds_max[1] < 0.02
+    assert x_ticks.bounds_min[2] > -0.016
 
 
 def test_grid_is_a_z_zero_plane_of_bars() -> None:

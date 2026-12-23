@@ -7,13 +7,14 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
-from .axes import axes_labels, axes_meshes, bar_mesh, grid_mesh
+from .axes import axes_labels, axes_meshes, axis_ticks_meshes, bar_mesh, grid_mesh
 from .curves import CurveView3D, plot_curve3d, tube_mesh
 from .implicit import implicit_surface
 from .surface import SurfaceMesh, adaptive_surface
 
 __all__ = ["__version__", "CurveView3D", "SurfaceMesh", "adaptive_surface", "implicit_surface",
-           "plot_curve3d", "tube_mesh", "axes_labels", "axes_meshes", "bar_mesh",
+           "plot_curve3d", "tube_mesh", "axes_labels", "axes_meshes", "axis_ticks_meshes",
+           "bar_mesh",
            "grid_mesh", "SurfaceGeometry"]
 
 

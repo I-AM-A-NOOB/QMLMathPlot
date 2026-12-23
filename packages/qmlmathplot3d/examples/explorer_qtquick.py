@@ -21,6 +21,7 @@ from qmlmathplot3d import (
     adaptive_surface,
     axes_labels,
     axes_meshes,
+    axis_ticks_meshes,
     grid_mesh,
     implicit_surface,
     plot_curve3d,
@@ -247,10 +248,15 @@ def main() -> int:
     grid = SurfaceGeometry()
     grid.set_mesh(grid_mesh(3.0))
     axis_geometries = {}
+    tick_geometries = {}
     for name, mesh in axes_meshes(3.0).items():
         item = SurfaceGeometry()
         item.set_mesh(mesh)
         axis_geometries[name] = item
+    for name, mesh in axis_ticks_meshes(3.0).items():
+        item = SurfaceGeometry()
+        item.set_mesh(mesh)
+        tick_geometries[name] = item
     labels = axes_labels(3.0)
 
     engine = QQmlApplicationEngine()
@@ -258,6 +264,8 @@ def main() -> int:
     engine.rootContext().setContextProperty("backendGridGeometry", grid)
     for name, item in axis_geometries.items():
         engine.rootContext().setContextProperty(f"backendAxis{name.upper()}Geometry", item)
+    for name, item in tick_geometries.items():
+        engine.rootContext().setContextProperty(f"backendAxis{name.upper()}TicksGeometry", item)
     engine.rootContext().setContextProperty("axisLabels", labels)
     engine.rootContext().setContextProperty("explorer", explorer)
     qml = Path(__file__).with_suffix(".qml")

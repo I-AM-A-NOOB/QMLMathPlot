@@ -219,11 +219,14 @@ rebuild and GGB's full problem-interval/continuity handling remain TODO.
 
 ## Axes, grid and labels
 
-`qmlmathplot3d.axes` builds z-up math tube meshes for X/Y/Z axes (with tick bars), a z=0
-grid, and projection-label dicts.  The explorer uploads them as three `SurfaceGeometry`
-objects plus a grid geometry and projects labels with `View3D.mapFrom3DScene` (needs
-`View3D.camera: <camera>`; returned z is depth, hide when <= 0).  Bars use `NoCulling`
-materials so the thin tubes do not disappear on winding mistakes.
+`qmlmathplot3d.axes` builds z-up math tube meshes for X/Y/Z axes, a z=0 grid, light tick
+bands **along** the axes (`axis_ticks_meshes`, larger-radius tubes that replace the axis
+surface locally), and projection-label dicts.  Perpendicular tick bars were removed: they
+lay in the grid plane and caused coplanar z-fighting with grid lines and at the origin.
+The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects labels with
+`View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
+<= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
+mistakes.
 
 ## First milestones
 

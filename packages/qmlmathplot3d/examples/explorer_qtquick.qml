@@ -206,6 +206,34 @@ ApplicationWindow {
                         cullMode: Material.NoCulling
                     }
                 }
+
+                Model {
+                    geometry: backendAxisXTicksGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#ffb4a6"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
+                Model {
+                    geometry: backendAxisYTicksGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#b8e6ba"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
+                Model {
+                    geometry: backendAxisZTicksGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#b6dcf7"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
                 Model {
                     geometry: backendAxisXGeometry
                     materials: PrincipledMaterial {

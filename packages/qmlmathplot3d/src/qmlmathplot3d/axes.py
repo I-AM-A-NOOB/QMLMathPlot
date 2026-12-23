@@ -12,7 +12,7 @@ from collections.abc import Iterable
 
 from .surface import Point, SurfaceMesh
 
-__all__ = ["bar_mesh", "axes_meshes", "grid_mesh", "axes_labels"]
+__all__ = ["bar_mesh", "axes_meshes", "axis_ticks_meshes", "grid_mesh", "axes_labels"]
 
 _AXIS_COLORS = {"x": "#e06c5a", "y": "#6fbf73", "z": "#5aa9e6"}
 
@@ -79,36 +79,56 @@ def bar_mesh(segments: Iterable[tuple[Point, Point]], radius: float,
     return _mesh(positions, normals, indices)
 
 
-def _ticks(axis: str, extent: float, step: float, length: float) -> list[tuple[Point, Point]]:
+def _tick_bands(axis: str, extent: float, step: float,
+                length: float) -> list[tuple[Point, Point]]:
+    """Short segments along the axis itself, centred on each tick value.
+
+    Perpendicular tick bars lay in the z=0 grid plane and coincided with grid lines (and
+    each other at the origin), causing coplanar z-fighting.  Colour bands on the axis avoid
+    that entirely: the larger-radius tick tube replaces the axis surface locally.
+    """
     count = int(math.floor(extent / step + 1e-9))
     segments: list[tuple[Point, Point]] = []
+    half = length * 0.5
     for k in range(-count, count + 1):
         value = k * step
+        lo = max(-extent, value - half)
+        hi = min(extent, value + half)
+        if hi <= lo:
+            continue
         if axis == "x":
-            segments.append(((value, -length, 0.0), (value, length, 0.0)))
+            segments.append(((lo, 0.0, 0.0), (hi, 0.0, 0.0)))
         elif axis == "y":
-            segments.append(((-length, value, 0.0), (length, value, 0.0)))
+            segments.append(((0.0, lo, 0.0), (0.0, hi, 0.0)))
         else:
-            segments.append(((-length, 0.0, value), (length, 0.0, value)))
+            segments.append(((0.0, 0.0, lo), (0.0, 0.0, hi)))
     return segments
 
 
-def axes_meshes(extent: float = 3.0, *, step: float = 1.0,
-                axis_radius: float = 0.012,
-                tick_length: float = 0.10) -> dict[str, SurfaceMesh]:
-    """Return one mesh per coordinate axis (main line plus its tick marks)."""
+def axes_meshes(extent: float = 3.0, *, axis_radius: float = 0.012) -> dict[str, SurfaceMesh]:
+    """Return one mesh per coordinate axis (main line only; see axis_ticks_meshes)."""
+    if extent <= 0.0:
+        raise ValueError("extent must be positive")
+    if axis_radius <= 0.0:
+        raise ValueError("axis_radius must be positive")
+    return {
+        "x": bar_mesh([((-extent, 0.0, 0.0), (extent, 0.0, 0.0))], axis_radius),
+        "y": bar_mesh([((0.0, -extent, 0.0), (0.0, extent, 0.0))], axis_radius),
+        "z": bar_mesh([((0.0, 0.0, -extent), (0.0, 0.0, extent))], axis_radius),
+    }
+
+
+def axis_ticks_meshes(extent: float = 3.0, *, step: float = 1.0,
+                      tick_radius: float = 0.017,
+                      tick_length: float = 0.12) -> dict[str, SurfaceMesh]:
+    """Light-coloured tick bands along each axis (no perpendicular tick bars)."""
     if extent <= 0.0 or step <= 0.0:
         raise ValueError("extent and step must be positive")
+    if tick_radius <= 0.0 or tick_length <= 0.0:
+        raise ValueError("tick_radius and tick_length must be positive")
     return {
-        "x": bar_mesh(
-            [((-extent, 0.0, 0.0), (extent, 0.0, 0.0)),
-             *_ticks("x", extent, step, tick_length)], axis_radius),
-        "y": bar_mesh(
-            [((0.0, -extent, 0.0), (0.0, extent, 0.0)),
-             *_ticks("y", extent, step, tick_length)], axis_radius),
-        "z": bar_mesh(
-            [((0.0, 0.0, -extent), (0.0, 0.0, extent)),
-             *_ticks("z", extent, step, tick_length)], axis_radius),
+        axis: bar_mesh(_tick_bands(axis, extent, step, tick_length), tick_radius)
+        for axis in ("x", "y", "z")
     }
 
 
