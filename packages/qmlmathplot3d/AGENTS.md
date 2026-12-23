@@ -72,6 +72,11 @@ PoC results (Windows, D3D11 and OpenGL, PySide6 6.12, 640x480 logical / DPR 1.5)
   second copy with negated normals and reversed winding (`qtquick3d_bytes(two_sided=True)`)
   instead of disabling culling: with `NoCulling` both sides keep the same normal and receive
   identical lighting.
+- Do not fake underside lighting with a dimmer light opposite the key light; it looks
+  artificial and depends on exact light/vector conventions. Put a `DirectionalLight` under
+  the `PerspectiveCamera` (a camera-following headlight) plus the fixed key. Each visible
+  side then uses its own normal and stays readable as the camera orbits. QtQuick3D has no
+  `AmbientLight` type.
 - GPU timing note: the PoC timings include `grabToImage` readback; do not report them as
   pure GPU frame time.
 

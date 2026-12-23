@@ -124,22 +124,25 @@ ApplicationWindow {
                     antialiasingQuality: SceneEnvironment.High
                 }
                 PerspectiveCamera {
+                    id: camera
                     position: Qt.vector3d(window.cameraX(), window.cameraY(), window.cameraZ())
                     eulerRotation.x: -window.pitch
                     eulerRotation.y: window.yaw
                     clipNear: 0.1
                     clipFar: 100
                     fieldOfView: 45
+
+                    // Natural inspection light: a headlight follows the camera and lights
+                    // whichever side is visible using that side's own normal. No fake
+                    // opposite-direction fill is needed for the underside.
+                    DirectionalLight {
+                        brightness: 0.75
+                    }
                 }
-                // Explicit opposite quaternions: key points along (-.579, -.574, -.579),
-                // fill along (+.579, +.574, +.579). Quaternions avoid relying on Euler order;
-                // the fill quaternion is key * Rx(180), which flips the local light axis.
+                // A fixed key keeps the curvature readable while the camera orbits.
                 DirectionalLight {
                     rotation: Qt.quaternion(0.88111955, -0.27781591, 0.36497170, 0.11507513)
-                }
-                DirectionalLight {
-                    rotation: Qt.quaternion(0.27781588, 0.88111954, 0.11507512, -0.36497170)
-                    brightness: 0.8
+                    brightness: 0.55
                 }
                 Model {
                     geometry: backendGeometry
