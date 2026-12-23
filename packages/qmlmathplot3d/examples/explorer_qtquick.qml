@@ -135,9 +135,12 @@ ApplicationWindow {
                     eulerRotation.x: -35
                     eulerRotation.y: 45
                 }
+                // Truly opposite to the key light: flipping x alone reflects the direction
+                // across the horizontal plane and makes the two sides look ~perpendicular;
+                // the opposite vector is (-x, y + 180).
                 DirectionalLight {
                     eulerRotation.x: 35
-                    eulerRotation.y: -45
+                    eulerRotation.y: -135
                     brightness: 0.3
                 }
                 Model {
