@@ -166,8 +166,10 @@ ApplicationWindow {
             SplitView.fillHeight: true
 
             View3D {
+                id: view3d
                 objectName: "view3d"
                 anchors.fill: parent
+                camera: camera
                 environment: SceneEnvironment {
                     clearColor: "#20242a"
                     backgroundMode: SceneEnvironment.Color
@@ -194,6 +196,42 @@ ApplicationWindow {
                 DirectionalLight {
                     rotation: Qt.quaternion(0.88111955, -0.27781591, 0.36497170, 0.11507513)
                     brightness: 0.55
+                }
+                Model {
+                    geometry: backendGridGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#4a5568"
+                        roughness: 1.0
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
+                Model {
+                    geometry: backendAxisXGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#e06c5a"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
+                Model {
+                    geometry: backendAxisYGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#6fbf73"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
+                }
+                Model {
+                    geometry: backendAxisZGeometry
+                    materials: PrincipledMaterial {
+                        baseColor: "#5aa9e6"
+                        roughness: 0.8
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
+                    }
                 }
                 Model {
                     geometry: backendGeometry
@@ -224,6 +262,32 @@ ApplicationWindow {
                 }
                 onWheel: function(wheel) {
                     window.distance = Math.max(2.5, Math.min(30, window.distance * Math.exp(-wheel.angleDelta.y / 900)));
+                }
+            }
+
+            Item {
+                id: axisLabelLayer
+                anchors.fill: parent
+                z: 4
+                Repeater {
+                    model: axisLabels
+                    delegate: Text {
+                        required property var modelData
+                        text: modelData.text
+                        color: modelData.color
+                        font.pixelSize: 11
+                        property var p: {
+                            // Read the camera state so this binding refreshes on orbit/zoom.
+                            window.yaw;
+                            window.pitch;
+                            window.distance;
+                            return view3d.mapFrom3DScene(
+                                Qt.vector3d(modelData.sx, modelData.sy, modelData.sz));
+                        }
+                        x: Math.round(p.x - width / 2)
+                        y: Math.round(p.y - height / 2)
+                        visible: p.z > 0
+                    }
                 }
             }
 

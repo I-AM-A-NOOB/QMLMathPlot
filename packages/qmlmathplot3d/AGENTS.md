@@ -217,6 +217,14 @@ existing `SurfaceGeometry`/`QQuick3DGeometry` upload path renders it.  The explo
 3-D curve/segment screen-width is world-width in the tube; dynamic camera-aware tube
 rebuild and GGB's full problem-interval/continuity handling remain TODO.
 
+## Axes, grid and labels
+
+`qmlmathplot3d.axes` builds z-up math tube meshes for X/Y/Z axes (with tick bars), a z=0
+grid, and projection-label dicts.  The explorer uploads them as three `SurfaceGeometry`
+objects plus a grid geometry and projects labels with `View3D.mapFrom3DScene` (needs
+`View3D.camera: <camera>`; returned z is depth, hide when <= 0).  Bars use `NoCulling`
+materials so the thin tubes do not disappear on winding mistakes.
+
 ## First milestones
 
 1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D

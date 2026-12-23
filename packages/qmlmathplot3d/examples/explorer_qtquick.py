@@ -16,7 +16,16 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
-from qmlmathplot3d import CurveView3D, adaptive_surface, implicit_surface, plot_curve3d, tube_mesh
+from qmlmathplot3d import (
+    CurveView3D,
+    adaptive_surface,
+    axes_labels,
+    axes_meshes,
+    grid_mesh,
+    implicit_surface,
+    plot_curve3d,
+    tube_mesh,
+)
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 
@@ -235,8 +244,21 @@ def main() -> int:
     explorer = SurfaceExplorer(geometry)
     explorer.rebuild()
 
+    grid = SurfaceGeometry()
+    grid.set_mesh(grid_mesh(3.0))
+    axis_geometries = {}
+    for name, mesh in axes_meshes(3.0).items():
+        item = SurfaceGeometry()
+        item.set_mesh(mesh)
+        axis_geometries[name] = item
+    labels = axes_labels(3.0)
+
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backendGeometry", geometry)
+    engine.rootContext().setContextProperty("backendGridGeometry", grid)
+    for name, item in axis_geometries.items():
+        engine.rootContext().setContextProperty(f"backendAxis{name.upper()}Geometry", item)
+    engine.rootContext().setContextProperty("axisLabels", labels)
     engine.rootContext().setContextProperty("explorer", explorer)
     qml = Path(__file__).with_suffix(".qml")
     engine.load(QUrl.fromLocalFile(str(qml)))
