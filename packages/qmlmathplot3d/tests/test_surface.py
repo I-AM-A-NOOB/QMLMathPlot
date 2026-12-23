@@ -1,0 +1,73 @@
+"""Pure-geometry tests for the adaptive surface tessellator."""
+from __future__ import annotations
+
+import math
+
+import pytest
+from qmlmathplot3d import SurfaceMesh, adaptive_surface
+
+
+def _plane(x: float, y: float) -> float:
+    return 0.0
+
+
+def _bump(x: float, y: float) -> float:
+    return math.sin(x) * math.cos(y)
+
+
+def _edge_counts(mesh: SurfaceMesh) -> dict[tuple[int, int], int]:
+    counts: dict[tuple[int, int], int] = {}
+    for i in range(0, len(mesh.indices), 3):
+        a, b, c = mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]
+        for u, v in ((a, b), (b, c), (c, a)):
+            key = (u, v) if u < v else (v, u)
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def test_plane_stops_at_min_depth() -> None:
+    mesh = adaptive_surface(_plane, x_range=(-1, 1), y_range=(-1, 1),
+                            tolerance=0.1, max_depth=4, min_depth=1)
+    assert mesh.triangle_count == 16
+    assert all(math.isfinite(c) for p in mesh.positions for c in p)
+    assert mesh.bounds_min == (-1.0, -1.0, 0.0)
+    assert mesh.bounds_max == (1.0, 1.0, 0.0)
+
+
+def test_curved_surface_refines_and_is_watertight() -> None:
+    mesh = adaptive_surface(_bump, x_range=(-3, 3), y_range=(-3, 3),
+                            tolerance=0.01, max_depth=5, min_depth=1)
+    assert mesh.triangle_count > 16
+    assert mesh.vertex_count < 20000
+    assert all(0 <= i < mesh.vertex_count for i in mesh.indices)
+    counts = _edge_counts(mesh)
+    # Every edge is used once (domain boundary) or twice (interior); a crack from an
+    # unbalanced quadtree would leave an interior edge with count 1.
+    assert max(counts.values()) <= 2
+    for (a, b), count in counts.items():
+        if count == 1:
+            pa, pb = mesh.positions[a], mesh.positions[b]
+            on_x = abs(pa[0] - 3.0) < 1e-9 and abs(pb[0] - 3.0) < 1e-9 or \
+                   abs(pa[0] + 3.0) < 1e-9 and abs(pb[0] + 3.0) < 1e-9
+            on_y = abs(pa[1] - 3.0) < 1e-9 and abs(pb[1] - 3.0) < 1e-9 or \
+                   abs(pa[1] + 3.0) < 1e-9 and abs(pb[1] + 3.0) < 1e-9
+            assert on_x or on_y, f"interior boundary edge {a}-{b}"
+
+
+def test_surface_pack_maps_to_qtquick3d_y_up() -> None:
+    mesh = adaptive_surface(lambda x, y: x + y, x_range=(0, 2), y_range=(0, 2),
+                            tolerance=0.1, max_depth=3, min_depth=1)
+    verts, indices, smin, smax = mesh.qtquick3d_bytes()
+    assert len(verts) == mesh.vertex_count * 24
+    assert len(indices) == mesh.triangle_count * 12
+    assert smin == (0.0, 0.0, -2.0)
+    assert smax == (2.0, 4.0, 0.0)
+
+
+def test_surface_rejects_invalid_ranges_and_depth() -> None:
+    with pytest.raises(ValueError, match="x_range"):
+        adaptive_surface(_plane, x_range=(1, 1))
+    with pytest.raises(ValueError, match="tolerance"):
+        adaptive_surface(_plane, tolerance=0)
+    with pytest.raises(ValueError, match="min_depth"):
+        adaptive_surface(_plane, min_depth=3, max_depth=2)

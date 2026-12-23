@@ -163,11 +163,32 @@ Do **not** make matplotlib a core dependency or the reference renderer:
 - Do not treat a `processEvents()`-only harness as a leak test: it does not process
   `DeferredDelete`; use a real event loop and measure commit (not only working set).
 
+## Adaptive surface path (implemented first slice)
+
+`qmlmathplot3d.surface` now provides the CPU quadtree for explicit surfaces:
+
+- 9-point cell error (4 corners, centre, 4 edge midpoints) against bilinear interpolation;
+  split while `error > tolerance` up to `max_depth` (`min_depth` forces the base grid);
+- a 2:1 balance pass splits leaves whose neighbour is more than one level finer;
+- each leaf is a centre fan; an edge shared with a finer neighbour gets one midpoint
+  (restricted quadtree stitching, so the mesh has no T-junction cracks);
+- vertices are deduplicated by dyadic grid coordinates; normals use finite differences;
+- `SurfaceMesh.qtquick3d_bytes()` maps math z-up `(x,y,z)` to scene y-up `(x,z,-y)` and
+  emits U32 indices; `SurfaceGeometry` (lazy imported QtQuick3D module) uploads and calls
+  `geometry.update()`.
+
+Verified by `packages/qmlmathplot3d/tests/test_surface.py` (plane/min-depth, curved
+refinement, edge-count watertightness, pack bounds, invalid inputs) and
+`examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels). The first
+slice is pure Python and single-threaded; generate meshes on a worker and chunk before
+using large domains. Marching Cubes and 3D curve width remain open.
+
 ## First milestones
 
-1. **Spike (done for QtQuick3D mesh/GPU displacement; next: CPU implicit)**: QtQuick3D
+1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D
    custom geometry, fixed-grid GPU displacement, offscreen export and dynamic update are
-   validated; Marching Cubes and 3D curve width remain.
+   validated; CPU adaptive `z=f(x,y)` is implemented; Marching Cubes and 3D curve width
+   remain.
 2. **Core skeleton**: `Plot3D`, `Camera3D`, `Program3D`, `ProgramSource`, one mesh surface
    pipeline, `PlotView3D`, offscreen export.
 3. **Implicit**: CPU Marching Cubes `F(x,y,z)=0` first; image tests against known

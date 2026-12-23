@@ -12,3 +12,10 @@ Run the self-contained surface PoC with:
 uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64
 uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64 --gpu
 ```
+
+The first CPU adaptive tessellator (quadtree, 2:1 balance, stitched centre fans) can be
+rendered with:
+
+```bash
+uv run python packages/qmlmathplot3d/examples/adaptive_surface.py --tolerance 0.05 --depth 6
+```
