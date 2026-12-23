@@ -8,6 +8,7 @@ callable; the library itself still consumes geometry/Program data and does not p
 """
 from __future__ import annotations
 
+import math
 import sys
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
-from qmlmathplot3d import adaptive_surface, implicit_surface
+from qmlmathplot3d import CurveView3D, adaptive_surface, implicit_surface, plot_curve3d, tube_mesh
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 
@@ -100,14 +101,17 @@ class SurfaceExplorer(QObject):
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
-        if mode not in ("surface", "implicit"):
+        if mode not in ("surface", "implicit", "curve"):
             return
         if mode == self._mode:
             return
         self._mode = mode
-        self._expression = (
-            "x*x + y*y + z*z - 1" if mode == "implicit" else "sin(x) * cos(y)"
-        )
+        if mode == "implicit":
+            self._expression = "x*x + y*y + z*z - 1"
+        elif mode == "curve":
+            self._expression = "cos(t), sin(t), t / 3"
+        else:
+            self._expression = "sin(x) * cos(y)"
         self.expressionChanged.emit()
         self.modeChanged.emit()
         self.rebuild()
@@ -123,7 +127,10 @@ class SurfaceExplorer(QObject):
     @Slot()
     def rebuild(self) -> None:
         try:
-            fn = _make_function(self._expression, implicit=self._mode == "implicit")
+            if self._mode == "curve":
+                fn = _make_curve3d(self._expression)
+            else:
+                fn = _make_function(self._expression, implicit=self._mode == "implicit")
         except Exception as exc:  # show the parser error in the UI
             self._error = str(exc)
             self.errorChanged.emit()
@@ -135,6 +142,9 @@ class SurfaceExplorer(QObject):
                 bounds=((-3.0, -3.0, -3.0), (3.0, 3.0, 3.0)),
                 resolution=self._resolution,
             )
+        elif self._mode == "curve":
+            operations = plot_curve3d(fn, (-2.0 * math.pi, 2.0 * math.pi), _curve_view())
+            mesh = tube_mesh(operations, _curve_view(), line_width=3.0, sides=8)
         else:
             mesh = adaptive_surface(
                 fn,
@@ -151,6 +161,41 @@ class SurfaceExplorer(QObject):
         self._error = ""
         self.errorChanged.emit()
         self.statsChanged.emit()
+
+
+def _curve_view() -> CurveView3D:
+    yaw = math.radians(28.0)
+    pitch = math.radians(24.0)
+    distance = 9.0
+    x = distance * math.cos(pitch) * math.sin(yaw)
+    y = distance * math.sin(pitch)
+    z = distance * math.cos(pitch) * math.cos(yaw)
+    # Explorer scene coordinates are (X,Y,Z) = math (x,z,-y).
+    return CurveView3D(eye=(x, -z, y), target=(0.0, 0.0, 0.0),
+                       fov_deg=45.0, width=900, height=700)
+
+
+def _make_curve3d(text: str):
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr
+
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) != 3:
+        raise ValueError("expected x(t), y(t), z(t)")
+    t = sp.Symbol("t")
+    expressions = [parse_expr(part, local_dict={"t": t}) for part in parts]
+    functions = [sp.lambdify(t, expr, modules="math") for expr in expressions]
+
+    def evaluate(s: float) -> tuple[float, float, float]:
+        values = []
+        for fn in functions:
+            value = fn(s)
+            if isinstance(value, complex):
+                raise ValueError("result is not real")
+            values.append(float(value))
+        return (values[0], values[1], values[2])
+
+    return evaluate
 
 
 def _make_function(text: str, *, implicit: bool = False):

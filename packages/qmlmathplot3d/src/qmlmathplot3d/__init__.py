@@ -7,10 +7,12 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
+from .curves import CurveView3D, plot_curve3d, tube_mesh
 from .implicit import implicit_surface
 from .surface import SurfaceMesh, adaptive_surface
 
-__all__ = ["__version__", "SurfaceMesh", "adaptive_surface", "implicit_surface", "SurfaceGeometry"]
+__all__ = ["__version__", "CurveView3D", "SurfaceMesh", "adaptive_surface", "implicit_surface",
+           "plot_curve3d", "tube_mesh", "SurfaceGeometry"]
 
 
 def __getattr__(name: str):

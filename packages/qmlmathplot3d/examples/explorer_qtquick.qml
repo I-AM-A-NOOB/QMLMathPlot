@@ -28,8 +28,15 @@ ApplicationWindow {
         "x*x - y*y - z*z",
         "x*x + y*y - z*z"
     ]
+    readonly property var curveSamples: [
+        "cos(t), sin(t), t / 3",
+        "cos(t), sin(t), 0.3*t",
+        "sin(3*t), cos(3*t), t / 4",
+        "cos(t), sin(2*t), sin(3*t)"
+    ]
     readonly property var activeSamples:
-        explorer.mode === "implicit" ? implicitSamples : surfaceSamples
+        explorer.mode === "implicit" ? implicitSamples
+        : explorer.mode === "curve" ? curveSamples : surfaceSamples
 
     // Orbit camera in scene space (QtQuick3D is Y-up).
     property real yaw: 28.0
@@ -73,7 +80,8 @@ ApplicationWindow {
                 objectName: "modeBox"
                 model: [
                     { text: "z = f(x,y)", value: "surface" },
-                    { text: "F(x,y,z) = 0", value: "implicit" }
+                    { text: "F(x,y,z) = 0", value: "implicit" },
+                    { text: "curve (t -> x,y,z)", value: "curve" }
                 ]
                 textRole: "text"
                 valueRole: "value"
@@ -90,6 +98,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 placeholderText: explorer.mode === "implicit"
                     ? "x,y,z expression: x*x + y*y + z*z - 1 …"
+                    : explorer.mode === "curve"
+                    ? "x(t), y(t), z(t): cos(t), sin(t), t / 3 …"
                     : "x,y expression: sin(x)*cos(y) …"
                 onAccepted: window.draw()
             }

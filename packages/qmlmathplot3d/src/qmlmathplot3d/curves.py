@@ -1,0 +1,352 @@
+# SPDX-FileCopyrightText: GeoGebra GmbH
+# SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
+# SPDX-License-Identifier: GPL-3.0-only
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified 2026-12-23.
+# Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
+# LICENSES/EUPL-1.2.txt.
+"""Adaptive 3-D parametric curves, informed by GeoGebra's CurvePlotter.
+
+The sampler uses the same screen-space criteria as GGB's CurveSegmentPlotter: at least
+``max(80, width / 6)`` parameter divisions, a 10-pixel chord limit, a 10-degree angle limit
+and a 16-level bisection budget.  It is a focused 3-D version: the output is world-space
+MOVE_TO / LINE_TO / END operations, and the renderer builds a camera-width-aware tube mesh.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Callable, Iterable
+
+if TYPE_CHECKING:
+    from .surface import SurfaceMesh
+
+__all__ = [
+    "CurveView3D",
+    "plot_curve3d",
+    "tube_mesh",
+]
+
+Point = tuple[float, float, float]
+Operations = list[tuple[object, ...]]
+
+MAX_PIXEL_DISTANCE = 10.0
+MAX_ANGLE = math.radians(10.0)
+MAX_DEFINED_BISECTIONS = 16
+MAX_PROBLEM_BISECTIONS = 8
+MIN_SAMPLE_POINTS = 80.0
+
+
+def _is_finite_point(p: object) -> bool:
+    return (
+        isinstance(p, tuple)
+        and len(p) == 3
+        and all(isinstance(v, (int, float)) and math.isfinite(float(v)) for v in p)
+    )
+
+
+def _sub(a: Point, b: Point) -> Point:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot(a: Point, b: Point) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: Point, b: Point) -> Point:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _norm(a: Point) -> float:
+    return math.sqrt(_dot(a, a))
+
+
+def _normalize(a: Point) -> Point:
+    length = _norm(a)
+    if length <= 1e-15:
+        return (1.0, 0.0, 0.0)
+    return (a[0] / length, a[1] / length, a[2] / length)
+
+
+@dataclass(frozen=True, slots=True)
+class CurveView3D:
+    """A perspective camera and viewport used only for adaptive sampling and tube width."""
+
+    eye: Point
+    target: Point
+    up: Point = (0.0, 0.0, 1.0)
+    fov_deg: float = 45.0
+    width: int = 800
+    height: int = 600
+    near: float = 1e-4
+    far: float = 1e9
+
+    def __post_init__(self) -> None:
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("viewport width and height must be positive")
+        if self.fov_deg <= 0.0 or self.fov_deg >= 180.0:
+            raise ValueError("fov_deg must be between 0 and 180")
+        forward = _sub(self.target, self.eye)
+        if _norm(forward) <= 1e-12:
+            raise ValueError("eye and target must differ")
+        forward = _normalize(forward)
+        right = _cross(forward, self.up)
+        if _norm(right) <= 1e-12:
+            raise ValueError("up must not be parallel to the view direction")
+
+    @property
+    def _basis(self) -> tuple[Point, Point, Point]:
+        forward = _normalize(_sub(self.target, self.eye))
+        right = _normalize(_cross(forward, self.up))
+        true_up = _cross(right, forward)
+        return forward, right, true_up
+
+    def project(self, point: Point) -> tuple[float, float, float] | None:
+        """Project a math (z-up) point to (x, y, depth) in logical viewport pixels."""
+        forward, right, true_up = self._basis
+        rel = _sub(point, self.eye)
+        depth = _dot(rel, forward)
+        if depth <= self.near or depth >= self.far:
+            return None
+        focal = self.height / (2.0 * math.tan(math.radians(self.fov_deg) * 0.5))
+        sx = self.width * 0.5 + _dot(rel, right) / depth * focal
+        sy = self.height * 0.5 - _dot(rel, true_up) / depth * focal
+        return (sx, sy, depth)
+
+    def is_on_view(self, point: Point) -> bool:
+        projected = self.project(point)
+        if projected is None:
+            return False
+        x, y, _depth = projected
+        return 0.0 <= x <= self.width and 0.0 <= y <= self.height
+
+    def on_screen_diff(self, p0: Point, p1: Point) -> tuple[float, float]:
+        a, b = self.project(p0), self.project(p1)
+        if a is None or b is None:
+            return (math.inf, math.inf)
+        return (b[0] - a[0], b[1] - a[1])
+
+    def world_per_pixel(self, point: Point) -> float:
+        forward, _right, _up = self._basis
+        depth = max(self.near, _dot(_sub(point, self.eye), forward))
+        return 2.0 * depth * math.tan(math.radians(self.fov_deg) * 0.5) / self.height
+
+
+def _angle_between(a: tuple[float, float], b: tuple[float, float]) -> float:
+    if not all(math.isfinite(v) for v in (*a, *b)):
+        return 0.0
+    la = math.hypot(*a)
+    lb = math.hypot(*b)
+    if la <= 1e-9 or lb <= 1e-9:
+        return 0.0
+    cross = abs(a[0] * b[1] - a[1] * b[0])
+    inner = a[0] * b[0] + a[1] * b[1]
+    if inner <= 0.0:
+        return math.pi
+    return math.atan2(cross, inner)
+
+
+def _screen_diff(view: CurveView3D, a: Point, b: Point) -> tuple[float, float]:
+    pa, pb = view.project(a), view.project(b)
+    if pa is None or pb is None:
+        return (0.0, 0.0)
+    return (pb[0] - pa[0], pb[1] - pa[1])
+
+
+def _refine(
+    evaluate: Callable[[float], Point],
+    view: CurveView3D,
+    t0: float,
+    p0: Point,
+    t1: float,
+    p1: Point,
+    depth: int,
+    max_depth: int,
+    max_step: float,
+    out: list[Point | None],
+) -> None:
+    if not (_is_finite_point(p0) and _is_finite_point(p1)):
+        out.append(None)
+        return
+    if depth < max_depth and (t1 - t0) > max_step:
+        split = True
+    else:
+        split = False
+    mid = (t0 + t1) * 0.5
+    pm = evaluate(mid)
+    pm_valid = _is_finite_point(pm)
+    if not pm_valid:
+        # An undefined midpoint is a path break; do not bridge it with a chord.
+        out.append(None)
+        if _is_finite_point(p1):
+            out.append(p1)
+        return
+    if not split:
+        p0s, p1s = view.project(p0), view.project(p1)
+        pms = view.project(pm)
+        if p0s is not None and p1s is not None:
+            chord = (p1s[0] - p0s[0], p1s[1] - p0s[1])
+            if math.hypot(*chord) > MAX_PIXEL_DISTANCE:
+                split = True
+            elif pms is not None:
+                a = (pms[0] - p0s[0], pms[1] - p0s[1])
+                b = (p1s[0] - pms[0], p1s[1] - pms[1])
+                if _angle_between(a, b) > MAX_ANGLE:
+                    split = True
+    if split and depth < max_depth:
+        _refine(evaluate, view, t0, p0, mid, pm, depth + 1, max_depth, max_step, out)
+        _refine(evaluate, view, mid, pm, t1, p1, depth + 1, max_depth, max_step, out)
+    else:
+        out.append(p1)
+
+
+def plot_curve3d(
+    f: Callable[[float], tuple[float, float, float]],
+    t_range: tuple[float, float],
+    view: CurveView3D,
+    *,
+    max_depth: int = MAX_DEFINED_BISECTIONS,
+) -> Operations:
+    """Sample a 3-D parametric curve into world-space MOVE_TO/LINE_TO/END operations."""
+    t_min, t_max = float(t_range[0]), float(t_range[1])
+    if not (math.isfinite(t_min) and math.isfinite(t_max) and t_max > t_min):
+        raise ValueError("t_range must be finite and increasing")
+    if max_depth < 0 or max_depth > MAX_DEFINED_BISECTIONS:
+        raise ValueError("max_depth must be in [0, 16]")
+
+    def evaluate(t: float) -> Point:
+        try:
+            value = f(t)
+            return (float(value[0]), float(value[1]), float(value[2]))
+        except (ValueError, TypeError, IndexError, ZeroDivisionError, OverflowError):
+            return (math.nan, math.nan, math.nan)
+
+    min_points = max(MIN_SAMPLE_POINTS, float(view.width) / 6.0)
+    max_step = (t_max - t_min) / min_points
+    p0 = evaluate(t_min)
+    p1 = evaluate(t_max)
+    out: list[Point | None] = [p0]
+    _refine(evaluate, view, t_min, p0, t_max, p1, 0, max_depth, max_step, out)
+    operations: Operations = []
+    has_current = False
+    last: Point | None = None
+    for point in out:
+        if not _is_finite_point(point):
+            if has_current:
+                operations.append(("END",))
+            has_current = False
+            last = None
+            continue
+        p = point
+        if not has_current or last is None:
+            operations.append(("MOVE_TO", p[0], p[1], p[2]))
+            has_current = True
+        elif p != last:
+            operations.append(("LINE_TO", p[0], p[1], p[2]))
+        last = p
+    if has_current:
+        operations.append(("END",))
+    return operations
+
+
+def _paths(operations: Iterable[tuple[object, ...]]) -> list[list[Point]]:
+    paths: list[list[Point]] = []
+    current: list[Point] = []
+    for op in operations:
+        kind = op[0]
+        if kind == "MOVE_TO":
+            if current:
+                paths.append(current)
+            current = [(float(op[1]), float(op[2]), float(op[3]))]  # type: ignore[arg-type]
+        elif kind == "LINE_TO" and current:
+            current.append((float(op[1]), float(op[2]), float(op[3])))  # type: ignore[arg-type]
+        elif kind == "END":
+            if current:
+                paths.append(current)
+            current = []
+    if current:
+        paths.append(current)
+    return paths
+
+
+def tube_mesh(
+    operations: Operations,
+    view: CurveView3D,
+    *,
+    line_width: float = 3.0,
+    sides: int = 6,
+) -> SurfaceMesh:
+    """Turn world 3-D operations into a camera-width-aware triangle tube mesh."""
+    from .surface import SurfaceMesh
+
+    if sides < 3:
+        raise ValueError("sides must be at least 3")
+    if line_width <= 0.0:
+        raise ValueError("line_width must be positive")
+    positions: list[Point] = []
+    normals: list[Point] = []
+    indices: list[int] = []
+    for path in _paths(operations):
+        if len(path) < 2:
+            continue
+        # Remove consecutive duplicates while preserving endpoints.
+        clean = [path[0]]
+        for p in path[1:]:
+            if _norm(_sub(p, clean[-1])) > 1e-12:
+                clean.append(p)
+        if len(clean) < 2:
+            continue
+        base = len(positions)
+        tangents: list[Point] = []
+        for i, p in enumerate(clean):
+            prev_p = clean[i - 1] if i > 0 else p
+            next_p = clean[i + 1] if i + 1 < len(clean) else p
+            tangent = _sub(next_p, prev_p)
+            if _norm(tangent) <= 1e-12:
+                tangent = _sub(clean[min(i + 1, len(clean) - 1)], p)
+            tangents.append(_normalize(tangent))
+        ref = (0.0, 0.0, 1.0)
+        if abs(_dot(tangents[0], ref)) > 0.9:
+            ref = (1.0, 0.0, 0.0)
+        normal = _normalize(_cross(tangents[0], ref))
+        for i, p in enumerate(clean):
+            t = tangents[i]
+            if i > 0:
+                transported = _sub(normal, (t[0] * _dot(normal, t), t[1] * _dot(normal, t), t[2] * _dot(normal, t)))
+                normal = _normalize(transported) if _norm(transported) > 1e-12 else _normalize(_cross(t, ref))
+            binormal = _cross(t, normal)
+            radius = 0.5 * line_width * view.world_per_pixel(p)
+            for j in range(sides):
+                angle = 2.0 * math.pi * j / sides
+                radial = (
+                    normal[0] * math.cos(angle) + binormal[0] * math.sin(angle),
+                    normal[1] * math.cos(angle) + binormal[1] * math.sin(angle),
+                    normal[2] * math.cos(angle) + binormal[2] * math.sin(angle),
+                )
+                positions.append((p[0] + radial[0] * radius, p[1] + radial[1] * radius, p[2] + radial[2] * radius))
+                normals.append(radial)
+        for i in range(len(clean) - 1):
+            ring0 = base + i * sides
+            ring1 = base + (i + 1) * sides
+            for j in range(sides):
+                a = ring0 + j
+                b = ring0 + (j + 1) % sides
+                c = ring1 + j
+                d = ring1 + (j + 1) % sides
+                # Outward-facing winding for the radial normals.
+                indices.extend((a, b, c, b, d, c))
+    if not positions:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    return SurfaceMesh(
+        tuple(positions),
+        tuple(normals),
+        tuple(indices),
+        (min(xs), min(ys), min(zs)),
+        (max(xs), max(ys), max(zs)),
+    )

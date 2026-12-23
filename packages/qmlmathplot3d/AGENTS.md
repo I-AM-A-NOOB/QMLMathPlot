@@ -204,6 +204,19 @@ vertices, and stores finite-difference normals; triangle winding follows the gra
 implicit mode uses bounds `(-3,3)^3` and a resolution control; a unit sphere at resolution
 24 is about 1.2k vertices / 2.3k triangles.
 
+## 3-D curves (implemented first slice)
+
+`qmlmathplot3d.curves` ports the GGB `CurvePlotter`/`CurveSegmentPlotter` sampling
+criteria to 3-D parametric curves: at least `max(80, width/6)` parameter divisions, a
+10-pixel chord limit, a 10-degree angle limit, a 16-level bisection budget and break
+rather than bridge at an undefined midpoint.  `CurveView3D` is a pure math-coordinate
+perspective camera used only for sampling/tube width; `tube_mesh()` builds a camera-width
+aware radial tube (parallel-transport frame, outward winding) as a `SurfaceMesh`, so the
+existing `SurfaceGeometry`/`QQuick3DGeometry` upload path renders it.  The explorer has a
+`curve (t -> x,y,z)` mode (fixed default-camera view for sampling; orbits after upload).
+3-D curve/segment screen-width is world-width in the tube; dynamic camera-aware tube
+rebuild and GGB's full problem-interval/continuity handling remain TODO.
+
 ## First milestones
 
 1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D

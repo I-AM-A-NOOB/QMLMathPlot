@@ -36,6 +36,7 @@ DERIVED_FILES = (
     "packages/qmlmathplot/src/qmlmathplot/shaders/path_state.glsl",
     "packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp",
     "packages/qmlmathplot3d/src/qmlmathplot3d/implicit.py",
+    "packages/qmlmathplot3d/src/qmlmathplot3d/curves.py",
 )
 NOTICE = "THIRD_PARTY_NOTICES.md"
 NOTICE_COPIES = (
