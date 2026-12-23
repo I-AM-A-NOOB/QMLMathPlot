@@ -75,7 +75,7 @@ ApplicationWindow {
                     window.draw();
                 }
             }
-            Label { text: "tol" }
+            Label { text: "max z err" }
             Slider {
                 id: toleranceSlider
                 objectName: "toleranceSlider"
@@ -87,7 +87,7 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
-            Label { text: "depth" }
+            Label { text: "max depth" }
             SpinBox {
                 id: depthSpin
                 objectName: "depthSpin"
@@ -135,11 +135,17 @@ ApplicationWindow {
                     eulerRotation.x: -35
                     eulerRotation.y: 45
                 }
+                DirectionalLight {
+                    eulerRotation.x: 35
+                    eulerRotation.y: -45
+                    brightness: 0.45
+                }
                 Model {
                     geometry: backendGeometry
                     materials: PrincipledMaterial {
                         baseColor: "#48a9c5"
                         roughness: 0.6
+                        cullMode: Material.NoCulling
                     }
                 }
             }
@@ -157,8 +163,10 @@ ApplicationWindow {
                 }
                 onPositionChanged: function(mouse) {
                     if (!pressed) return;
-                    window.yaw = pressYaw + (mouse.x - pressX) * 0.25;
-                    window.pitch = Math.max(-85, Math.min(85, pressPitch - (mouse.y - pressY) * 0.25));
+                    // Grab-the-scene orbit: drag right rotates the scene right (camera orbits
+                    // left), drag down rotates it down (camera moves up).
+                    window.yaw = pressYaw - (mouse.x - pressX) * 0.25;
+                    window.pitch = Math.max(-85, Math.min(85, pressPitch + (mouse.y - pressY) * 0.25));
                 }
                 onWheel: function(wheel) {
                     window.distance = Math.max(2.5, Math.min(30, window.distance * Math.exp(-wheel.angleDelta.y / 900)));
@@ -189,7 +197,8 @@ ApplicationWindow {
             wrapMode: TextEdit.Wrap
             text: "Event log:\n"
                   + "· drag over the view = orbit, wheel = zoom\n"
-                  + "· tolerance/depth rebuild the adaptive mesh\n"
+                  + "· max z err = allowed error of the surface vs bilinear patches (smaller = finer)\n"
+                  + "· max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
     }
