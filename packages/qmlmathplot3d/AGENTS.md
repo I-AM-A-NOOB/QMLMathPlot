@@ -228,15 +228,17 @@ The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects l
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
 
-Axes/grid/labels are **dynamic**: after each mesh rebuild the explorer calls
-`nice_range(bounds)` to choose a symmetric extent and a 1/2/5 tick step, recreates the
-axes/ticks/grid `SurfaceGeometry` meshes, refreshes labels, and updates the camera distance
-from the mesh bounds.  The requested `domain` (UI `domain ±`) is an extent floor, so a
-sphere sampled inside bounds ±3 still gets ±3 axes; changing the domain or a large z range
-changes the extent.  The camera yaw/pitch stay user-controlled; only distance refits on a
-range change.  The old fixed ±3 surface domain is why changing between ordinary z=f(x,y)
-presets often did not alter the range.  `SurfaceExplorer.labels` is the QVariant list bound
-by the QML Repeater.
+Axes/grid/labels and the surface x/y range are **camera-derived**.  GeoGebra's
+`SurfaceParameter.initBorder` treats `GeoFunctionNVar` as borderless: when its parameter
+min/max are NaN it substitutes the clipping cube's min/max (`getMinMax()[index]`) and uses
+the axis numbering distance as the wireframe step.  So zoom/pan changes the sampled x/y
+range, not just where a fixed mesh is clipped.  Our explorer calls
+`camera_axis_layout(distance, fov, width, height)` to obtain x/y/z extents and the 1/2/5
+tick step, samples `z=f(x,y)` over those visible x/y extents (and implicit bounds over
+x/y/z), and rebuilds axes/ticks/grid/labels.  The old `domain ±` control was removed.  Yaw/
+pitch stay user-controlled; there is no camera auto-fit from mesh bounds (it would feed back
+into the visible range).  `SurfaceExplorer.labels` is the QVariant list bound by the QML
+Repeater.
 
 GeoGebra 3D axis behaviour (`EuclidianView3D.viewChangedOwnDrawables` /
 `DrawAxis3D` / `EuclidianView.setAxesIntervals`):

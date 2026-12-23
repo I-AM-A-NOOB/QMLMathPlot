@@ -42,7 +42,6 @@ class SurfaceExplorer(QObject):
     rangeChanged = Signal()
     labelsChanged = Signal()
     cameraDistanceChanged = Signal()
-    domainChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
@@ -57,7 +56,6 @@ class SurfaceExplorer(QObject):
         self._extent = 0.0
         self._step = 0.0
         self._camera_distance = 9.0
-        self._domain = 3.0
         self._yaw = 28.0
         self._pitch = 24.0
         self._view_distance = 9.0
@@ -132,17 +130,6 @@ class SurfaceExplorer(QObject):
     def buildMs(self) -> float:
         return self._build_ms
 
-    @Property(float, notify=domainChanged)
-    def domain(self) -> float:
-        return self._domain
-
-    @domain.setter
-    def domain(self, value: float) -> None:
-        value = max(0.5, min(20.0, float(value)))
-        if value != self._domain:
-            self._domain = value
-            self.domainChanged.emit()
-
     @Property(float, notify=rangeChanged)
     def range(self) -> float:
         return self._extent
@@ -178,12 +165,12 @@ class SurfaceExplorer(QObject):
         self._view_width, self._view_height = width, height
         if interactive:
             if self._mesh is not None:
-                self._update_axes(self._mesh, fit_camera=False)
+                self._update_axes(self._mesh)
             return
         if self._mode in ("surface", "curve"):
-            self._rebuild(fit_camera=False)
+            self._rebuild()
         elif self._mesh is not None:
-            self._update_axes(self._mesh, fit_camera=False)
+            self._update_axes(self._mesh)
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
@@ -212,9 +199,9 @@ class SurfaceExplorer(QObject):
 
     @Slot()
     def rebuild(self) -> None:
-        self._rebuild(fit_camera=True)
+        self._rebuild()
 
-    def _rebuild(self, *, fit_camera: bool) -> None:
+    def _rebuild(self) -> None:
         try:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
@@ -225,11 +212,14 @@ class SurfaceExplorer(QObject):
             self.errorChanged.emit()
             return
         started = time.perf_counter()
+        extents, _ = camera_axis_layout(
+            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
+        )
+        ex, ey, ez = extents
         if self._mode == "implicit":
             mesh = implicit_surface(
                 fn,
-                bounds=((-self._domain, -self._domain, -self._domain),
-                        (self._domain, self._domain, self._domain)),
+                bounds=((-ex, -ey, -ez), (ex, ey, ez)),
                 resolution=self._resolution,
             )
         elif self._mode == "curve":
@@ -237,10 +227,12 @@ class SurfaceExplorer(QObject):
             operations = plot_curve3d(fn, (-2.0 * math.pi, 2.0 * math.pi), view)
             mesh = tube_mesh(operations, view, line_width=3.0, sides=8)
         else:
+            # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
+            # domain: the adaptive surface follows the camera scale.
             mesh = adaptive_surface(
                 fn,
-                x_range=(-self._domain, self._domain),
-                y_range=(-self._domain, self._domain),
+                x_range=(-ex, ex),
+                y_range=(-ey, ey),
                 pixel_tolerance=self._tolerance,
                 max_depth=self._max_depth,
                 min_depth=1,
@@ -249,7 +241,7 @@ class SurfaceExplorer(QObject):
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
         self._geometry.set_mesh(mesh)
-        self._update_axes(mesh, fit_camera=fit_camera)
+        self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
@@ -267,19 +259,10 @@ class SurfaceExplorer(QObject):
         return CurveView3D(eye=(x, -z, y), target=(0.0, 0.0, 0.0), fov_deg=45.0,
                            width=int(self._view_width), height=int(self._view_height))
 
-    def _update_axes(self, mesh, *, fit_camera: bool = True) -> None:
+    def _update_axes(self, mesh) -> None:
         # GGB follows the clipping-cube/view scale: the visible world half-extents come
         # from the camera and viewport, and tick spacing is the 1/2/5 rule for ~100 px.
-        # The data domain is only a camera-fit input, not an axis extent.
-        if fit_camera:
-            max_abs = max((abs(v) for v in (*mesh.bounds_min, *mesh.bounds_max)
-                           if math.isfinite(v)), default=0.0)
-            max_abs = max(max_abs, 0.1)
-            distance = max(0.5, max_abs / math.tan(math.radians(22.5)) * 1.15)
-            if abs(distance - self._camera_distance) > 0.01:
-                self._camera_distance = distance
-                self._view_distance = distance
-                self.cameraDistanceChanged.emit()
+        # The surface x/y range is the same visible extent (see _rebuild).
         extents, step = camera_axis_layout(
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
