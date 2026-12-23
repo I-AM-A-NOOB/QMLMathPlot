@@ -264,10 +264,11 @@ now "max px err" (default 1.5).
 
 Camera event refresh is split: `setCamera(..., interactive=True)` (from a 33 ms repeating
 timer while orbiting/zooming) rebuilds axes/grid/labels and a **coarse** surface (depth <=
-4, ~4x pixel error, ~9.5 ms for the default `sin(x)cos(y)`); `interactive=False` (180 ms
-after the gesture) rebuilds the full-quality mesh (~126 ms for the same surface).  Parsed
-Python callables are cached per expression/mode.  The full mesh build is the bottleneck,
-not QtQuick3D geometry upload.
+5, ~2.5x pixel error, ~11-15 ms, ~700-1000 verts for the default `sin(x)cos(y)`);
+`interactive=False` (180 ms after the gesture) rebuilds the full-quality mesh (~70 ms after
+the error-probe early-exit and precomputed fan-barycentric optimisations; it was ~126 ms).
+Parsed Python callables are cached per expression/mode.  The full Python tessellation is
+still the bottleneck, not QtQuick3D geometry upload.
 
 ## First milestones
 

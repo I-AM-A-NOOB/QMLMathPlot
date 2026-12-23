@@ -246,8 +246,10 @@ class SurfaceExplorer(QObject):
             tolerance = self._tolerance
             depth = self._max_depth
             if coarse:
-                tolerance = max(tolerance * 4.0, 4.0)
-                depth = min(depth, 4)
+                # Keep enough silhouette while moving: depth 5 (~700-1000 verts) fits the
+                # 33 ms live timer; depth 4 (181 verts) was visibly too coarse vs GGB.
+                tolerance = max(tolerance * 2.5, 3.0)
+                depth = min(depth, 5)
             mesh = adaptive_surface(
                 fn,
                 x_range=(-ex, ex),

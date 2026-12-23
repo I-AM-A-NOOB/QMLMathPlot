@@ -24,6 +24,30 @@ __all__ = ["SurfaceMesh", "adaptive_surface"]
 Point = tuple[float, float, float]
 
 
+def _fan_probe(u: float, v: float) -> tuple[int, float, float, float]:
+    """Barycentric weights for ``(u, v)`` on the unit-square centre fan."""
+    corners = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    for i in range(4):
+        bx, by = corners[i]
+        cx, cy = corners[(i + 1) % 4]
+        ax, ay = 0.5, 0.5
+        denom = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        wa = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / denom
+        wb = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / denom
+        wc = 1.0 - wa - wb
+        if wa >= -1e-9 and wb >= -1e-9 and wc >= -1e-9:
+            return i, wa, wb, wc
+    return 0, 1.0, 0.0, 0.0
+
+
+# Fixed interior probe grid (avoids quarter-point aliasing); weights are geometry-only.
+_FAN_PROBES = tuple(
+    (u, v, _fan_probe(u, v))
+    for u in (0.2, 0.4, 0.6, 0.8)
+    for v in (0.2, 0.4, 0.6, 0.8)
+)
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceMesh:
     """A triangle mesh in mathematical coordinates (x, y, z), z-up."""
@@ -183,7 +207,7 @@ def adaptive_surface(
             return math.nan
         return value if math.isfinite(value) else math.nan
 
-    def error(node: _Node) -> float:
+    def error(node: _Node, limit: float) -> float:
         step = n >> node.level
         gx = node.ix * step
         gy = node.iy * step
@@ -200,31 +224,11 @@ def adaptive_surface(
         if not all(math.isfinite(z) for z in centres):
             return math.inf
         zc, zb, zr, zt, zl = centres
-        corners_xyz = (
-            (0.0, 0.0, z00),
-            (1.0, 0.0, z10),
-            (1.0, 1.0, z11),
-            (0.0, 1.0, z01),
-        )
-
-        def fan_value(u: float, v: float) -> float:
-            # The actual leaf mesh is a centre fan: four triangles from (0.5, 0.5).
-            for i in range(4):
-                bx, by, bz = corners_xyz[i]
-                cx, cy, cz = corners_xyz[(i + 1) % 4]
-                ax, ay, az = 0.5, 0.5, zc
-                denom = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
-                wa = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / denom
-                wb = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / denom
-                wc = 1.0 - wa - wb
-                if wa >= -1e-9 and wb >= -1e-9 and wc >= -1e-9:
-                    return wa * az + wb * bz + wc * cz
-            return zc
-
         x0 = xmin + (xmax - xmin) * gx / n
         y0 = ymin + (ymax - ymin) * gy / n
         dx = (xmax - xmin) * step / n
         dy = (ymax - ymin) * step / n
+        mid_x, mid_y = x0 + dx * 0.5, y0 + dy * 0.5
 
         def sample_error(x: float, y: float, za: float, zp: float) -> float:
             if view is None:
@@ -234,23 +238,33 @@ def adaptive_surface(
                 return 0.0
             return math.hypot(pa[0] - pp[0], pa[1] - pp[1])
 
-        mid_x, mid_y = x0 + dx * 0.5, y0 + dy * 0.5
-        err = max(
-            sample_error(mid_x, y0, zb, (z00 + z10) * 0.5),
-            sample_error(x0 + dx, mid_y, zr, (z10 + z11) * 0.5),
-            sample_error(mid_x, y0 + dy, zt, (z01 + z11) * 0.5),
-            sample_error(x0, mid_y, zl, (z00 + z01) * 0.5),
-        )
+        # Edge midpoints first.
+        for x, y, za, zp in (
+            (mid_x, y0, zb, (z00 + z10) * 0.5),
+            (x0 + dx, mid_y, zr, (z10 + z11) * 0.5),
+            (mid_x, y0 + dy, zt, (z01 + z11) * 0.5),
+            (x0, mid_y, zl, (z00 + z01) * 0.5),
+        ):
+            err = sample_error(x, y, za, zp)
+            if err > limit:
+                return err
         # Sample a 4x4 interior grid, not just the four quarter points: quarter points
         # can alias a periodic function (domain 13 for sin(x)cos(y) hit an exact phase
         # where the error vanished and the whole surface stopped at a 4-cell mesh).
-        for u in (0.2, 0.4, 0.6, 0.8):
-            for v in (0.2, 0.4, 0.6, 0.8):
-                z = sample_grid_float(x0 + u * dx, y0 + v * dy)
-                if not math.isfinite(z):
-                    return math.inf
-                err = max(err, sample_error(x0 + u * dx, y0 + v * dy, z, fan_value(u, v)))
-        return err
+        # Stop as soon as the cell is known to need a split.
+        max_err = 0.0
+        for u, v, (tri, wa, wb, wc) in _FAN_PROBES:
+            px, py = x0 + u * dx, y0 + v * dy
+            z = sample_grid_float(px, py)
+            if not math.isfinite(z):
+                return math.inf
+            zp = wa * zc + wb * corners[tri] + wc * corners[(tri + 1) & 3]
+            err = sample_error(px, py, z, zp)
+            if err > limit:
+                return err
+            if err > max_err:
+                max_err = err
+        return max_err
 
     root = _Node(0, 0, 0)
 
@@ -259,7 +273,7 @@ def adaptive_surface(
     def build(node: _Node) -> None:
         if node.level >= max_depth:
             return
-        if node.level < min_depth or error(node) > threshold:
+        if node.level < min_depth or error(node, threshold) > threshold:
             node.split()
             for child in node.children:  # type: ignore[union-attr]
                 build(child)
