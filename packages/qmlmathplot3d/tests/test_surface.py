@@ -54,6 +54,14 @@ def test_curved_surface_refines_and_is_watertight() -> None:
             assert on_x or on_y, f"interior boundary edge {a}-{b}"
 
 
+def test_saddle_refines_against_the_triangulation() -> None:
+    # x*y is exactly bilinear, so a bilinear error test would never split it; the rendered
+    # centre-fan triangles still approximate the saddle and must be refined.
+    mesh = adaptive_surface(lambda x, y: x * y, x_range=(-3, 3), y_range=(-3, 3),
+                            tolerance=0.05, max_depth=6, min_depth=1)
+    assert mesh.triangle_count > 16
+
+
 def test_surface_pack_maps_to_qtquick3d_y_up() -> None:
     mesh = adaptive_surface(lambda x, y: x + y, x_range=(0, 2), y_range=(0, 2),
                             tolerance=0.1, max_depth=3, min_depth=1)

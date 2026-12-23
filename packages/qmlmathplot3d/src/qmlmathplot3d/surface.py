@@ -1,9 +1,11 @@
 """CPU adaptive tessellation for explicit surfaces ``z = f(x, y)``.
 
-The surface is sampled on a dyadic quadtree.  A cell is split when its centre or edge
-midpoints deviate from the bilinear interpolation of its corners by more than ``tolerance``.
-The tree is balanced to a 2:1 ratio and each leaf is triangulated as a centre fan, with a
-midpoint inserted on every edge shared with a finer neighbour.  The result is a watertight
+The surface is sampled on a dyadic quadtree.  A cell is split when its interior quarter
+points or edge midpoints deviate from the piecewise-linear centre-fan triangulation by more
+than ``tolerance``.  Testing against the triangulation (not the bilinear patch) matters for
+saddle shapes such as ``x*y``, whose bilinear interpolation is exact while its triangles are
+not.  The tree is balanced to a 2:1 ratio and each leaf is triangulated as a centre fan, with
+a midpoint inserted on every edge shared with a finer neighbour.  The result is a watertight
 triangle mesh; positions and normals stay in mathematical coordinates (z-up), and the
 QtQuick3D adapter performs the Y-up mapping.
 """
@@ -128,15 +130,16 @@ def adaptive_surface(
     *,
     x_range: tuple[float, float] = (-1.0, 1.0),
     y_range: tuple[float, float] = (-1.0, 1.0),
-    tolerance: float = 0.05,
-    max_depth: int = 6,
+    tolerance: float = 0.01,
+    max_depth: int = 7,
     min_depth: int = 1,
 ) -> SurfaceMesh:
     """Build an adaptive triangulation of ``z = f(x, y)`` over a rectangular domain.
 
-    ``tolerance`` is an absolute z-error against bilinear interpolation.  Cells split until
-    the error is below it or ``max_depth`` is reached; the 2:1 balance pass may split a cell
-    further regardless of error to avoid T-junction cracks.  Non-finite samples are skipped.
+    ``tolerance`` is an absolute z-error against the centre-fan triangle interpolation.
+    Cells split until the error is below it or ``max_depth`` is reached; the 2:1 balance
+    pass may split a cell further regardless of error to avoid T-junction cracks.  Non-finite
+    samples are skipped.
     """
     xmin, xmax = float(x_range[0]), float(x_range[1])
     ymin, ymax = float(y_range[0]), float(y_range[1])
@@ -165,6 +168,13 @@ def adaptive_surface(
             z_cache[key] = value
         return value
 
+    def sample_grid_float(x: float, y: float) -> float:
+        try:
+            value = float(f(x, y))
+        except (ValueError, ZeroDivisionError, OverflowError):
+            return math.nan
+        return value if math.isfinite(value) else math.nan
+
     def error(node: _Node) -> float:
         step = n >> node.level
         gx = node.ix * step
@@ -182,13 +192,43 @@ def adaptive_surface(
         if not all(math.isfinite(z) for z in centres):
             return math.inf
         zc, zb, zr, zt, zl = centres
-        return max(
-            abs(zc - (z00 + z10 + z11 + z01) * 0.25),
+        corners_xyz = (
+            (0.0, 0.0, z00),
+            (1.0, 0.0, z10),
+            (1.0, 1.0, z11),
+            (0.0, 1.0, z01),
+        )
+
+        def fan_value(u: float, v: float) -> float:
+            # The actual leaf mesh is a centre fan: four triangles from (0.5, 0.5).
+            for i in range(4):
+                bx, by, bz = corners_xyz[i]
+                cx, cy, cz = corners_xyz[(i + 1) % 4]
+                ax, ay, az = 0.5, 0.5, zc
+                denom = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+                wa = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / denom
+                wb = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / denom
+                wc = 1.0 - wa - wb
+                if wa >= -1e-9 and wb >= -1e-9 and wc >= -1e-9:
+                    return wa * az + wb * bz + wc * cz
+            return zc
+
+        err = max(
             abs(zb - (z00 + z10) * 0.5),
             abs(zr - (z10 + z11) * 0.5),
             abs(zt - (z01 + z11) * 0.5),
             abs(zl - (z00 + z01) * 0.5),
         )
+        x0 = xmin + (xmax - xmin) * gx / n
+        y0 = ymin + (ymax - ymin) * gy / n
+        dx = (xmax - xmin) * step / n
+        dy = (ymax - ymin) * step / n
+        for u, v in ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)):
+            z = sample_grid_float(x0 + u * dx, y0 + v * dy)
+            if not math.isfinite(z):
+                return math.inf
+            err = max(err, abs(z - fan_value(u, v)))
+        return err
 
     root = _Node(0, 0, 0)
 
@@ -255,13 +295,6 @@ def adaptive_surface(
         positions.append((x, y, z))
         normals.append((-fx / length, -fy / length, 1.0 / length))
         return index
-
-    def sample_grid_float(x: float, y: float) -> float:
-        try:
-            value = float(f(x, y))
-        except (ValueError, ZeroDivisionError, OverflowError):
-            return math.nan
-        return value if math.isfinite(value) else math.nan
 
     indices: list[int] = []
     for leaf in _leaves(root):

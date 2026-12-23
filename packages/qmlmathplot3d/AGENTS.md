@@ -215,3 +215,11 @@ curve width remain open.
 - Synchronous `QQuickWindow.grabWindow()` can deadlock with Python scene-graph objects.
 - An old sdist from `uv_build 0.12` uses GNU tar headers; use `uv_build >= 0.14` and check
   the PAX header before publishing.
+
+## Adaptive error criterion
+
+- The cell error must be measured against the **triangulated centre-fan surface**, not a
+  bilinear patch. `x*y` is exactly bilinear, so a bilinear test never refines it even though
+  the rendered triangles have large saddle error; the 3D explorer verifies this case.
+- Defaults for `adaptive_surface`/the explorer are `tolerance=0.01`, `max_depth=7`; the
+  explorer slider still allows `0.005` for finer grids.

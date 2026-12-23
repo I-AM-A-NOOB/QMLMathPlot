@@ -31,8 +31,8 @@ class SurfaceExplorer(QObject):
         self._geometry = geometry
         self._expression = "sin(x) * cos(y)"
         self._error = ""
-        self._tolerance = 0.05
-        self._max_depth = 6
+        self._tolerance = 0.01
+        self._max_depth = 7
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0

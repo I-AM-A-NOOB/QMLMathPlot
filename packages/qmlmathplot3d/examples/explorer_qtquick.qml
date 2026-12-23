@@ -131,17 +131,15 @@ ApplicationWindow {
                     clipFar: 100
                     fieldOfView: 45
                 }
+                // Explicit opposite quaternions: key points along (-.579, -.574, -.579),
+                // fill along (+.579, +.574, +.579). Quaternions avoid relying on Euler order;
+                // the fill quaternion is key * Rx(180), which flips the local light axis.
                 DirectionalLight {
-                    eulerRotation.x: -35
-                    eulerRotation.y: 45
+                    rotation: Qt.quaternion(0.88111955, -0.27781591, 0.36497170, 0.11507513)
                 }
-                // Truly opposite to the key light: flipping x alone reflects the direction
-                // across the horizontal plane and makes the two sides look ~perpendicular;
-                // the opposite vector is (-x, y + 180).
                 DirectionalLight {
-                    eulerRotation.x: 35
-                    eulerRotation.y: -135
-                    brightness: 0.3
+                    rotation: Qt.quaternion(0.27781588, 0.88111954, 0.11507512, -0.36497170)
+                    brightness: 0.8
                 }
                 Model {
                     geometry: backendGeometry
@@ -199,7 +197,7 @@ ApplicationWindow {
             wrapMode: TextEdit.Wrap
             text: "Event log:\n"
                   + "· drag over the view = orbit, wheel = zoom\n"
-                  + "· max z err = allowed error of the surface vs bilinear patches (smaller = finer)\n"
+                  + "· max z err = allowed error of the surface vs the centre-fan triangles (smaller = finer)\n"
                   + "· max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
