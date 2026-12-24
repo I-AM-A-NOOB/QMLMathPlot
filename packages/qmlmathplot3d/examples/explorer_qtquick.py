@@ -33,6 +33,72 @@ from qmlmathplot3d import (
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 
+def _auto_curve_t_range(fn, extents: tuple[float, float, float],
+                         fallback: tuple[float, float] = (-2.0 * math.pi, 2.0 * math.pi),
+                         samples: int = 512) -> tuple[float, float]:
+    """Choose a parameter window for the demo's curve from the visible clipping box.
+
+    GeoGebra takes the clipping-cube range for ``GeoFunction`` curves; a parametric
+    curve has an explicit parameter interval, but this explorer does not spell one out.
+    Open curves (a coordinate grows with t) get the t interval that stays inside the
+    visible x/y/z range; bounded/periodic curves keep the full fallback interval.
+    """
+    ex, ey, ez = extents
+    scale = max(ex, ey, ez, 1.0)
+    limit = max(2.0 * math.pi, 32.0 * scale)
+
+    def point(t: float):
+        try:
+            p = fn(t)
+            v = (float(p[0]), float(p[1]), float(p[2]))
+        except Exception:
+            return None
+        return v if all(math.isfinite(c) for c in v) else None
+
+    def inside(p, margin: float = 1.05) -> bool:
+        return p is not None and abs(p[0]) <= ex * margin and abs(p[1]) <= ey * margin and abs(p[2]) <= ez * margin
+
+    p0 = point(0.0)
+    p_hi, p_lo = point(limit), point(-limit)
+    if p0 is None or p_hi is None or p_lo is None:
+        return fallback
+    # Bounded/periodic curves (circle, Lissajous, ...) keep the explicit fallback interval.
+    if max(abs(p_hi[i] - p0[i]) for i in range(3)) <= 0.5 * scale and max(abs(p_lo[i] - p0[i]) for i in range(3)) <= 0.5 * scale:
+        return fallback
+
+    step = 2.0 * limit / samples
+    values = []
+    for i in range(samples + 1):
+        t = -limit + i * step
+        values.append(inside(point(t)))
+    if all(values):
+        return fallback
+    center = samples // 2
+    if values[center]:
+        left = center
+        while left > 0 and values[left - 1]:
+            left -= 1
+        right = center
+        while right < samples and values[right + 1]:
+            right += 1
+        lo, hi = -limit + left * step, -limit + right * step
+        return (lo, hi) if hi - lo >= 4.0 * step else fallback
+    # The origin need not be visible; use the longest visible run.
+    best = None
+    run = None
+    for i, ok in enumerate(values + [False]):
+        if ok and run is None:
+            run = i
+        elif not ok and run is not None:
+            if best is None or i - run > best[1] - best[0]:
+                best = (run, i - 1)
+            run = None
+    if best is None:
+        return fallback
+    lo, hi = -limit + best[0] * step, -limit + best[1] * step
+    return (lo, hi) if hi - lo >= 4.0 * step else fallback
+
+
 class SurfaceExplorer(QObject):
     expressionChanged = Signal()
     modeChanged = Signal()
@@ -253,8 +319,9 @@ class SurfaceExplorer(QObject):
             )
         elif self._mode == "curve":
             view = self._camera_view()
-            operations = plot_curve3d(fn, (-2.0 * math.pi, 2.0 * math.pi), view)
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=8)
+            t_range = _auto_curve_t_range(fn, extents)
+            operations = plot_curve3d(fn, t_range, view)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 from pathlib import Path
 
 import pytest
@@ -90,3 +91,31 @@ def test_implicit_live_preview_is_capped_then_refined() -> None:
     refined = geometry.mesh
     assert refined is not preview
     assert refined is not None and refined.triangle_count > preview.triangle_count
+
+
+def test_curve_demo_range_follows_the_visible_extent() -> None:
+    module = _explorer_module()
+    fn = module._make_curve3d("cos(t), sin(t), t / 3")
+    small = module._auto_curve_t_range(fn, (3.0, 3.0, 2.0))
+    large = module._auto_curve_t_range(fn, (6.0, 6.0, 4.0))
+    assert large[0] < small[0] and large[1] > small[1]
+    circle = module._make_curve3d("cos(t), sin(t), 0")
+    assert module._auto_curve_t_range(circle, (3.0, 3.0, 2.0)) == (-2.0 * math.pi, 2.0 * math.pi)
+
+
+def test_curve_mesh_follows_zoom_but_not_rotation() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("curve")
+    initial = geometry.mesh
+    assert initial is not None
+    z_initial = initial.bounds_max[2]
+
+    explorer.setCamera(28.0, 24.0, 15.0, 900.0, 700.0, interactive=False)
+    zoomed = geometry.mesh
+    assert zoomed is not None and zoomed is not initial
+    assert zoomed.bounds_max[2] > z_initial
+
+    explorer.setCamera(45.0, 24.0, 15.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is zoomed, "rotation alone must not rebuild the curve"

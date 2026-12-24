@@ -7,7 +7,7 @@
 """Adaptive 3-D parametric curves, informed by GeoGebra's CurvePlotter.
 
 The sampler uses the same screen-space criteria as GGB's CurveSegmentPlotter: at least
-``max(80, width / 6)`` parameter divisions, a 10-pixel chord limit, a 10-degree angle limit
+``max(80, width / 6)`` parameter divisions, an 8-pixel chord limit, a 5-degree angle limit
 and a 16-level bisection budget.  It is a focused 3-D version: the output is world-space
 MOVE_TO / LINE_TO / END operations, and the renderer builds a camera-width-aware tube mesh.
 """
@@ -29,8 +29,8 @@ __all__ = [
 Point = tuple[float, float, float]
 Operations = list[tuple[object, ...]]
 
-MAX_PIXEL_DISTANCE = 10.0
-MAX_ANGLE = math.radians(10.0)
+MAX_PIXEL_DISTANCE = 8.0
+MAX_ANGLE = math.radians(5.0)
 MAX_DEFINED_BISECTIONS = 16
 MAX_PROBLEM_BISECTIONS = 8
 MIN_SAMPLE_POINTS = 80.0
