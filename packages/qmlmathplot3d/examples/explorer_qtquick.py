@@ -419,7 +419,7 @@ class SurfaceExplorer(QObject):
                 )
         elif self._mode == "curve":
             view = self._camera_view()
-            t_range = _auto_curve_t_range(fn, extents, samples=48 if live else 512)
+            t_range = _auto_curve_t_range(fn, extents)
             if live:
                 operations = plot_curve3d(
                     fn, t_range, view,

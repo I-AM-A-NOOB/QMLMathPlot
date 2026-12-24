@@ -96,6 +96,17 @@ def test_implicit_live_preview_is_capped_then_refined() -> None:
     assert refined is not None and refined.triangle_count > preview.triangle_count
 
 
+def test_curve_demo_range_is_not_aliased_when_zoomed_out() -> None:
+    """The live preview must not fall back to +-2*pi when the visible t-range is larger."""
+    from qmlmathplot3d import camera_axis_layout
+
+    module = _explorer_module()
+    fn = module._make_curve3d("cos(t), sin(t), t / 3")
+    extents, _step = camera_axis_layout(15.0, 45.0, 900, 700)
+    lo, hi = module._auto_curve_t_range(fn, extents)
+    assert lo < -2.0 * math.pi and hi > 2.0 * math.pi
+
+
 def test_curve_demo_range_follows_the_visible_extent() -> None:
     module = _explorer_module()
     fn = module._make_curve3d("cos(t), sin(t), t / 3")
