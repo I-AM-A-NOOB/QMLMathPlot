@@ -89,7 +89,9 @@ fixed-grid optimization later.
 
 - `mesh`: explicit/parametric surfaces; CPU adaptive tessellation or compute displacement;
   triangle mesh with normal/depth; optional wireframe.
-- `implicit`: CPU Marching Cubes first (GGB-aligned mesh); a raymarch fragment-shader
+- `implicit`: CPU Marching Cubes first (GGB-aligned mesh); GGB `MarchingCube` sizes the
+  grid from the visible range in screen pixels (`ceil(pixels) // 40 + 1`, cap 25), so
+  zoom/translate rebuilds it over the new bounds; rotation keeps it. A raymarch fragment-shader
   prototype is a separate side PoC, not the default until it proves a clear advantage.
 - `curves`: 3D polyline/tube with screen-space stroke expansion; depth tested.
 - `axes`: 3D lines + projected QML/2D labels; labels should not affect plot geometry.

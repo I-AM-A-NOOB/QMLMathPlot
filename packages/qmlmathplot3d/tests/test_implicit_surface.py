@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from qmlmathplot3d import implicit_surface
+from qmlmathplot3d import implicit_resolution, implicit_surface
 
 
 def _sphere(x: float, y: float, z: float) -> float:
@@ -58,3 +58,16 @@ def test_no_surface_returns_empty_mesh() -> None:
     assert mesh.triangle_count == 0
     assert mesh.bounds_min == (-1.0, -1.0, -1.0)
     assert mesh.bounds_max == (1.0, 1.0, 1.0)
+
+
+def test_implicit_resolution_follows_ggb_screen_pixel_budget() -> None:
+    extents = (2.0, 2.0, 2.0)
+    small = implicit_resolution(extents, distance=8.33, fov_deg=45.0, height=200)
+    large = implicit_resolution(extents, distance=8.33, fov_deg=45.0, height=800)
+    assert all(cell >= 1 for cell in small)
+    assert all(big >= little for little, big in zip(small, large))
+    assert max(large) <= 25
+    capped = implicit_resolution(extents, distance=8.33, fov_deg=45.0, height=800, max_cells=3)
+    assert all(cell <= 3 for cell in capped)
+    with pytest.raises(ValueError, match="extents"):
+        implicit_resolution((0, 1, 1), distance=8.33, fov_deg=45.0, height=800)

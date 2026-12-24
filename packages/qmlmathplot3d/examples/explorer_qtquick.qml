@@ -206,12 +206,12 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
-            Label { text: "resolution"; visible: explorer.mode === "implicit" }
+            Label { text: "max cells"; visible: explorer.mode === "implicit" }
             SpinBox {
                 id: resolutionSpin
                 objectName: "resolutionSpin"
                 visible: explorer.mode === "implicit"
-                from: 8; to: 64; value: explorer.resolution
+                from: 8; to: 25; value: explorer.resolution
                 onValueModified: {
                     explorer.resolution = value;
                     explorer.rebuild();
@@ -424,7 +424,7 @@ ApplicationWindow {
                   + "· drag over the view = orbit, wheel = zoom\n"
                   + "· surface mode: max px err = screen-space error vs the centre-fan triangles (smaller = finer)\n"
                   + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
-                  + "· implicit mode: F(x,y,z)=0 marching cubes; resolution = cells per axis\n"
+                  + "· implicit mode: F(x,y,z)=0 marching cubes; GGB rule ~40 px/cell, capped at max cells (25)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
     }

@@ -20,7 +20,11 @@ from typing import Callable
 
 from .surface import Point, SurfaceMesh
 
-__all__ = ["implicit_surface"]
+__all__ = ["implicit_resolution", "implicit_surface"]
+
+# GeoGebra MarchingCube: one cell per ~40 screen pixels, at most 25 cells per axis.
+GGB_AVE_PXL = 40
+GGB_MAX_SUBDIV = 25
 
 # GGB's EDGE_TABLE (cube configs 0x00..0x7f; configs above 0x7f are complemented).
 _EDGE_TABLE: tuple[tuple[int, ...], ...] = (
@@ -160,6 +164,38 @@ _EDGE_VERTS: tuple[tuple[int, int], ...] = (
     (0, 4), (1, 5), (2, 6), (3, 7),
     (4, 5), (5, 6), (6, 7), (7, 4),
 )
+
+
+def implicit_resolution(
+    extents: tuple[float, float, float],
+    *,
+    distance: float,
+    fov_deg: float,
+    height: int,
+    max_cells: int = GGB_MAX_SUBDIV,
+    target_pixels: float = GGB_AVE_PXL,
+) -> tuple[int, int, int]:
+    """GeoGebra MarchingCube grid size for the visible clipping range.
+
+    GGB derives each axis from the visible world range multiplied by the view scale
+    (pixels per world unit): ``min(25, ceil(pixels) // 40 + 1)``.  The same rule is
+    applied to the three half-extents of the clipping range; the result is at least one
+    cell per axis and capped by ``max_cells``.
+    """
+    half_x, half_y, half_z = (float(v) for v in extents)
+    if half_x <= 0.0 or half_y <= 0.0 or half_z <= 0.0:
+        raise ValueError("extents must be positive")
+    if distance <= 0.0 or height <= 0 or not (1.0 < fov_deg < 179.0):
+        raise ValueError("invalid camera parameters")
+    if max_cells < 1 or target_pixels <= 0.0:
+        raise ValueError("max_cells and target_pixels must be positive")
+    world_per_pixel = 2.0 * distance * math.tan(math.radians(fov_deg) * 0.5) / height
+
+    def cells(half: float) -> int:
+        pixels = 2.0 * half / world_per_pixel
+        return max(1, min(int(max_cells), int(math.ceil(pixels)) // int(target_pixels) + 1))
+
+    return (cells(half_x), cells(half_y), cells(half_z))
 
 
 def implicit_surface(

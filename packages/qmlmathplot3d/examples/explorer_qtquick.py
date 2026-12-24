@@ -24,6 +24,7 @@ from qmlmathplot3d import (
     axis_ticks_meshes,
     camera_axis_layout,
     grid_mesh,
+    implicit_resolution,
     implicit_surface,
     plot_curve3d,
     regular_surface,
@@ -69,10 +70,11 @@ class SurfaceExplorer(QObject):
         self._error = ""
         self._tolerance = 1.5
         self._max_depth = 7
-        self._resolution = 24
+        self._resolution = 25
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0
+        self._needs_refine = False
         self._callable_key: tuple[str, str] | None = None
         self._callable = None
 
@@ -90,7 +92,7 @@ class SurfaceExplorer(QObject):
 
     @resolution.setter
     def resolution(self, value: int) -> None:
-        value = max(8, min(64, int(value)))
+        value = max(8, min(25, int(value)))
         if value != self._resolution:
             self._resolution = value
             self.resolutionChanged.emit()
@@ -164,24 +166,20 @@ class SurfaceExplorer(QObject):
         self._view_distance = distance
         self._view_width, self._view_height = width, height
         if interactive:
-            # Surface zoom gets a cheap fixed-grid preview so the surface visibly follows
-            # the wheel; the adaptive mesh refines once after the gesture settles.  The
-            # full adaptive rebuild on every 16 ms tick made fast zooms jitter.  Rotation
-            # keeps the existing mesh.
-            if self._mode == "surface":
-                if scale_changed:
-                    self._rebuild(live=True)
-                elif self._mesh is not None:
-                    self._update_axes(self._mesh)
+            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  Surface
+            # zoom gets a cheap fixed-grid preview; implicit uses a capped MC grid; the
+            # curve resamples adaptively.  Full-quality rebuild happens when the gesture
+            # settles.
+            if scale_changed:
+                self._rebuild(live=True)
             elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return
-        # Rotation alone keeps the current mesh; zoom/resize rebuilds it.
-        if self._mode in ("surface", "curve"):
-            if scale_changed:
-                self._rebuild()
-            elif self._mesh is not None:
-                self._update_axes(self._mesh)
+        # Rotation alone keeps the current mesh; zoom/resize rebuilds it (all three kinds).
+        # A live preview from the previous interactive tick must also be refined even
+        # though the final interactive tick already stored the settled scale.
+        if scale_changed or self._needs_refine:
+            self._rebuild()
         elif self._mesh is not None:
             self._update_axes(self._mesh)
 
@@ -226,6 +224,7 @@ class SurfaceExplorer(QObject):
         return self._callable
 
     def _rebuild(self, *, live: bool = False) -> None:
+        self._needs_refine = bool(live)
         try:
             fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
@@ -238,10 +237,19 @@ class SurfaceExplorer(QObject):
         )
         ex, ey, ez = extents
         if self._mode == "implicit":
+            cells = implicit_resolution(
+                extents,
+                distance=self._view_distance,
+                fov_deg=45.0,
+                height=int(self._view_height),
+                max_cells=self._resolution,
+            )
+            if live:
+                cells = tuple(min(cell, 12) for cell in cells)
             mesh = implicit_surface(
                 fn,
                 bounds=((-ex, -ey, -ez), (ex, ey, ez)),
-                resolution=self._resolution,
+                resolution=cells,
             )
         elif self._mode == "curve":
             view = self._camera_view()
