@@ -314,3 +314,10 @@ partial mesh.  The explorer keeps the builder across orbit gestures (view change
 invalidate screen-space error checks, not the tree) and builds the full quality mesh after
 the gesture stops.  Do not rebuild the whole adaptive mesh synchronously on every input
 event again.
+
+
+Camera/range alignment with GeoGebra: `camera_axis_layout` uses the medium clipping-cube
+reduction, so the horizontal (math x/y) plane's projected diagonal equals the viewport
+width; z follows the viewport height.  Rotation only changes the camera (the existing
+adaptive mesh is kept); zoom/resize changes the visible range and refines with the same
+target tolerance through `AdaptiveSurfaceBuilder`, not a permanently lowered LOD.

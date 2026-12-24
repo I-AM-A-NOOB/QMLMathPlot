@@ -103,24 +103,37 @@ def _nice_step_leq(value: float) -> float:
     return scale
 
 
+# GeoGebra's clipping-cube reductions (DrawClippingCube3D.REDUCTION_VALUES).  The default
+# is MEDIUM: the horizontal plane's projected diagonal equals the viewport width, which is
+# what GGB uses to keep the clipping cube inside the view while rotating.
+_GGB_REDUCTION_VALUES = (
+    (1.0 - 1.0 / math.sqrt(3.0)) / 2.0,
+    (1.0 - 1.0 / math.sqrt(2.0)) / 2.0,
+    0.0,
+)
+
+
 def camera_axis_layout(distance: float, fov_deg: float, width: int, height: int,
-                       *, target_pixels: float = 100.0) -> tuple[tuple[float, float, float], float]:
+                       *, target_pixels: float = 100.0,
+                       reduction: int = 1) -> tuple[tuple[float, float, float], float]:
     """Axis extents and tick step that follow the camera scale.
 
-    Mirrors GGB's clipping-cube bounds and ``setAxesIntervals`` rule: the visible
-    half-extent comes from the world size of the viewport at the target distance, and
-    the major tick step is the largest 1/2/5 * 10^n at most ``target_pixels`` apart.
+    Mirrors GGB's clipping-cube bounds (medium reduction) and ``setAxesIntervals`` rule:
+    the horizontal x/y plane is scaled so its projected diagonal equals the viewport width,
+    z follows the viewport height, and the major tick step is the largest 1/2/5 * 10^n
+    at most ``target_pixels`` apart.  ``reduction`` 0/1/2 selects GGB's small/medium/large
+    clipping cube.
     """
     if distance <= 0.0 or width <= 0 or height <= 0 or not (1.0 < fov_deg < 179.0):
         raise ValueError("invalid camera layout parameters")
+    if reduction not in (0, 1, 2):
+        raise ValueError("reduction must be 0, 1 or 2")
     world_per_pixel = 2.0 * distance * math.tan(math.radians(fov_deg) * 0.5) / height
-    half_width = width * world_per_pixel * 0.5
-    half_height = height * world_per_pixel * 0.5
+    factor = 1.0 - 2.0 * _GGB_REDUCTION_VALUES[reduction]
+    half_width = width * world_per_pixel * 0.5 * factor
+    half_height = height * world_per_pixel * 0.5 * factor
     step = _nice_step_leq(target_pixels * world_per_pixel)
-    ex = math.ceil(half_width / step - 1e-9) * step
-    ey = ex
-    ez = math.ceil(half_height / step - 1e-9) * step
-    return (ex, ey, ez), float(step)
+    return (half_width, half_width, half_height), float(step)
 
 
 def nice_range(bounds_min: Point, bounds_max: Point) -> tuple[float, float]:

@@ -160,21 +160,24 @@ class SurfaceExplorer(QObject):
         distance = max(0.1, float(distance))
         width = max(1.0, float(width))
         height = max(1.0, float(height))
+        old_scale = (self._view_distance, self._view_width, self._view_height)
         changed = (yaw, pitch, distance, width, height) != (
             self._yaw, self._pitch, self._view_distance, self._view_width, self._view_height
         )
+        scale_changed = (distance, width, height) != old_scale
         self._yaw, self._pitch = yaw, pitch
         self._view_distance = distance
         self._view_width, self._view_height = width, height
         if interactive:
-            # While a gesture is live the surface builder advances by one small split
-            # budget even if the camera did not move this tick; when the coordinates are
-            # unchanged that is still useful refinement progress.
+            # Rotation does not change the clipping range or the sampled geometry: let the
+            # existing mesh rotate.  Only zoom/resize rebuilds the surface, and it keeps the
+            # full tolerance (incremental steps make the update cheap enough).
             if self._mode == "surface":
-                self._rebuild(coarse=True)
+                if scale_changed:
+                    self._rebuild(live=True)
             elif self._mode == "curve":
                 if changed:
-                    self._rebuild(coarse=True)
+                    self._rebuild(live=True)
                 elif self._mesh is not None:
                     self._update_axes(self._mesh)
             elif self._mesh is not None:
@@ -182,7 +185,10 @@ class SurfaceExplorer(QObject):
             return
         self._surface_builder = None
         self._surface_builder_key = None
-        if self._mode in ("surface", "curve"):
+        if self._mode == "surface":
+            if scale_changed:
+                self._rebuild()
+        elif self._mode == "curve":
             self._rebuild()
         elif self._mesh is not None:
             self._update_axes(self._mesh)
@@ -227,7 +233,7 @@ class SurfaceExplorer(QObject):
             self._callable = fn
         return self._callable
 
-    def _rebuild(self, *, coarse: bool = False) -> None:
+    def _rebuild(self, *, live: bool = False) -> None:
         try:
             fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
@@ -251,11 +257,11 @@ class SurfaceExplorer(QObject):
             mesh = tube_mesh(operations, view, line_width=3.0, sides=8)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
-            # domain: the adaptive surface follows the camera scale.  During an orbit/zoom
-            # gesture use a coarse (depth <= 4, ~4x pixel error) mesh at ~20 Hz; the final
-            # full-quality mesh is built when the gesture stops.
+            # domain: the adaptive surface follows the camera scale.  Rotation keeps the
+            # current mesh; zoom/resize uses the incremental builder with the same target
+            # tolerance, advancing under a per-frame budget until the gesture stops.
             view = self._camera_view()
-            if coarse:
+            if live:
                 key = (self._mode, self._expression, -ex, ex, -ey, ey,
                        self._tolerance, self._max_depth)
                 builder = self._surface_builder
@@ -264,18 +270,20 @@ class SurfaceExplorer(QObject):
                         fn,
                         x_range=(-ex, ex),
                         y_range=(-ey, ey),
-                        pixel_tolerance=max(self._tolerance * 2.0, 2.5),
+                        pixel_tolerance=self._tolerance,
                         max_depth=self._max_depth,
-                        min_depth=3,
+                        min_depth=2,
                         view=view,
                     )
                     self._surface_builder = builder
                     self._surface_builder_key = key
                 else:
                     builder.set_view(view)
-                builder.step(time_budget_ms=3.0)
+                builder.step(time_budget_ms=8.0)
                 mesh = builder.mesh()
             else:
+                self._surface_builder = None
+                self._surface_builder_key = None
                 mesh = adaptive_surface(
                     fn,
                     x_range=(-ex, ex),

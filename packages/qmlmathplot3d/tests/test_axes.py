@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 from qmlmathplot3d import (
     axes_labels,
@@ -75,14 +77,27 @@ def test_nice_range_covers_bounds_with_nice_steps() -> None:
 
 def test_camera_axis_layout_follows_zoom():
     extents, step = camera_axis_layout(8.33, 45.0, 900, 700)
-    assert extents == pytest.approx((4.5, 4.5, 3.5))
+    assert extents == pytest.approx((3.136886, 3.136886, 2.439801))
     assert step == pytest.approx(0.5)
     near_extents, near_step = camera_axis_layout(4.0, 45.0, 900, 700)
-    assert near_extents == pytest.approx((2.2, 2.2, 1.8))
+    assert near_extents == pytest.approx((1.506308, 1.506308, 1.171573))
     assert near_step == pytest.approx(0.2)
     far_extents, far_step = camera_axis_layout(15.0, 45.0, 900, 700)
-    assert far_extents == pytest.approx((8.0, 8.0, 7.0))
+    assert far_extents == pytest.approx((5.648655, 5.648655, 4.393398))
     assert far_step == pytest.approx(1.0)
+
+
+def test_camera_axis_horizontal_diagonal_equals_viewport_width():
+    """GGB's clipping cube uses medium reduction: horizontal plane diagonal = width."""
+    distance, fov, width, height = 8.33, 45.0, 900, 700
+    extents, _ = camera_axis_layout(distance, fov, width, height)
+    wpp = 2.0 * distance * math.tan(math.radians(fov) * 0.5) / height
+    projected_diagonal = 2.0 * extents[0] * math.sqrt(2.0) / wpp
+    assert projected_diagonal == pytest.approx(width)
+    # reduction=2 is GGB's large cube: the horizontal diagonal is sqrt(2) * width.
+    large, _ = camera_axis_layout(distance, fov, width, height, reduction=2)
+    large_diagonal = 2.0 * large[0] * math.sqrt(2.0) / wpp
+    assert large_diagonal == pytest.approx(width * math.sqrt(2.0))
 
 
 def test_axes_labels_can_include_tick_values():
