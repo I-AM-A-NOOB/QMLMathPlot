@@ -44,6 +44,15 @@ ApplicationWindow {
     property real distance: 9.0
     property bool cameraDirty: false
 
+    // GGB animates scale over ~200 ms instead of jumping to the wheel target.
+    function zoomBy(factor) {
+        const base = zoomAnimation.running ? zoomAnimation.to : window.distance;
+        zoomAnimation.stop();
+        zoomAnimation.from = window.distance;
+        zoomAnimation.to = Math.max(2.5, Math.min(30, base * factor));
+        zoomAnimation.start();
+    }
+
     function cameraX() { return distance * Math.cos(pitch * Math.PI / 180) * Math.sin(yaw * Math.PI / 180); }
     function cameraY() { return distance * Math.sin(pitch * Math.PI / 180); }
     function cameraZ() { return distance * Math.cos(pitch * Math.PI / 180) * Math.cos(yaw * Math.PI / 180); }
@@ -87,11 +96,12 @@ ApplicationWindow {
         cameraDirty = true;
         refineTimer.restart();
     }
-    // Live range + coarse surface refresh (~30 Hz) while orbiting/zooming: axes, ticks,
-    // labels and a depth<=4 surface follow the camera; the full mesh refines after release.
+    // Live range + incremental surface refresh (~60 Hz) while orbiting/zooming: axes,
+    // ticks and labels follow the camera; the full mesh refines after the gesture stops.
+    // Rotation does not rebuild the surface at all.
     Timer {
         id: liveCameraTimer
-        interval: 33
+        interval: 16
         repeat: true
         running: window.cameraDirty
         onTriggered: explorer.setCamera(window.yaw, window.pitch, window.distance,
@@ -111,6 +121,15 @@ ApplicationWindow {
     onYawChanged: cameraMoved()
     onPitchChanged: cameraMoved()
     onDistanceChanged: cameraMoved()
+
+    NumberAnimation {
+        id: zoomAnimation
+        objectName: "zoomAnimation"
+        target: window
+        property: "distance"
+        duration: 200
+        easing.type: Easing.OutCubic
+    }
 
     header: ToolBar {
         RowLayout {
@@ -192,6 +211,7 @@ ApplicationWindow {
             Button {
                 text: "Reset view"
                 onClicked: {
+                    zoomAnimation.stop();
                     window.yaw = 28; window.pitch = 24;
                     window.distance = explorer.cameraDistance;
                 }
@@ -323,6 +343,7 @@ ApplicationWindow {
                 property real pressYaw: 0
                 property real pressPitch: 0
                 onPressed: function(mouse) {
+                    zoomAnimation.stop();
                     pressX = mouse.x; pressY = mouse.y;
                     pressYaw = window.yaw; pressPitch = window.pitch;
                 }
@@ -334,7 +355,8 @@ ApplicationWindow {
                     window.pitch = Math.max(-85, Math.min(85, pressPitch + (mouse.y - pressY) * 0.25));
                 }
                 onWheel: function(wheel) {
-                    window.distance = Math.max(2.5, Math.min(30, window.distance * Math.exp(-wheel.angleDelta.y / 900)));
+                    if (wheel.angleDelta.y !== 0)
+                        window.zoomBy(Math.exp(-wheel.angleDelta.y / 900));
                 }
             }
 

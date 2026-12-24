@@ -321,3 +321,10 @@ reduction, so the horizontal (math x/y) plane's projected diagonal equals the vi
 width; z follows the viewport height.  Rotation only changes the camera (the existing
 adaptive mesh is kept); zoom/resize changes the visible range and refines with the same
 target tolerance through `AdaptiveSurfaceBuilder`, not a permanently lowered LOD.
+
+
+Explorer zoom uses a 200 ms `NumberAnimation` on camera distance (GGB's
+`ANIMATION_DURATION = 0.005`, i.e. 1/0.005 s) with an ease-out curve.  The live camera
+timer runs at 16 ms so the clipping range/axes expand smoothly while zooming; the adaptive
+mesh is incrementally refined during the animation and fully refined after the gesture.
+Rotation never rebuilds the adaptive mesh.
