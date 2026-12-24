@@ -17,6 +17,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from qmlmathplot3d import (
+    AdaptiveSurfaceBuilder,
     CurveView3D,
     adaptive_surface,
     axes_labels,
@@ -74,6 +75,8 @@ class SurfaceExplorer(QObject):
         self._build_ms = 0.0
         self._callable_key: tuple[str, str] | None = None
         self._callable = None
+        self._surface_builder: AdaptiveSurfaceBuilder | None = None
+        self._surface_builder_key: tuple[object, ...] | None = None
 
     @Property(str, notify=expressionChanged)
     def expression(self) -> str:
@@ -160,17 +163,25 @@ class SurfaceExplorer(QObject):
         changed = (yaw, pitch, distance, width, height) != (
             self._yaw, self._pitch, self._view_distance, self._view_width, self._view_height
         )
-        if not changed and interactive:
-            return
         self._yaw, self._pitch = yaw, pitch
         self._view_distance = distance
         self._view_width, self._view_height = width, height
         if interactive:
-            if self._mode in ("surface", "curve"):
+            # While a gesture is live the surface builder advances by one small split
+            # budget even if the camera did not move this tick; when the coordinates are
+            # unchanged that is still useful refinement progress.
+            if self._mode == "surface":
                 self._rebuild(coarse=True)
+            elif self._mode == "curve":
+                if changed:
+                    self._rebuild(coarse=True)
+                elif self._mesh is not None:
+                    self._update_axes(self._mesh)
             elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return
+        self._surface_builder = None
+        self._surface_builder_key = None
         if self._mode in ("surface", "curve"):
             self._rebuild()
         elif self._mesh is not None:
@@ -243,22 +254,37 @@ class SurfaceExplorer(QObject):
             # domain: the adaptive surface follows the camera scale.  During an orbit/zoom
             # gesture use a coarse (depth <= 4, ~4x pixel error) mesh at ~20 Hz; the final
             # full-quality mesh is built when the gesture stops.
-            tolerance = self._tolerance
-            depth = self._max_depth
+            view = self._camera_view()
             if coarse:
-                # Keep enough silhouette while moving: depth 5 (~700-1000 verts) fits the
-                # 33 ms live timer; depth 4 (181 verts) was visibly too coarse vs GGB.
-                tolerance = max(tolerance * 2.5, 3.0)
-                depth = min(depth, 5)
-            mesh = adaptive_surface(
-                fn,
-                x_range=(-ex, ex),
-                y_range=(-ey, ey),
-                pixel_tolerance=tolerance,
-                max_depth=depth,
-                min_depth=1,
-                view=self._camera_view(),
-            )
+                key = (self._mode, self._expression, -ex, ex, -ey, ey,
+                       self._tolerance, self._max_depth)
+                builder = self._surface_builder
+                if builder is None or self._surface_builder_key != key:
+                    builder = AdaptiveSurfaceBuilder(
+                        fn,
+                        x_range=(-ex, ex),
+                        y_range=(-ey, ey),
+                        pixel_tolerance=max(self._tolerance * 2.0, 2.5),
+                        max_depth=self._max_depth,
+                        min_depth=3,
+                        view=view,
+                    )
+                    self._surface_builder = builder
+                    self._surface_builder_key = key
+                else:
+                    builder.set_view(view)
+                builder.step(time_budget_ms=3.0)
+                mesh = builder.mesh()
+            else:
+                mesh = adaptive_surface(
+                    fn,
+                    x_range=(-ex, ex),
+                    y_range=(-ey, ey),
+                    pixel_tolerance=self._tolerance,
+                    max_depth=self._max_depth,
+                    min_depth=1,
+                    view=view,
+                )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
         self._geometry.set_mesh(mesh)

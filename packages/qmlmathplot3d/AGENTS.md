@@ -305,3 +305,12 @@ still the bottleneck, not QtQuick3D geometry upload.
   the rendered triangles have large saddle error; the 3D explorer verifies this case.
 - Defaults for `adaptive_surface`/the explorer are `tolerance=0.01`, `max_depth=7`; the
   explorer slider still allows `0.005` for finer grids.
+
+
+Adaptive surface refinement is incremental: `AdaptiveSurfaceBuilder` starts with a small
+root mesh at `min_depth` and `step(time_budget_ms=...)` processes a bounded number of
+quadtree leaves per call; `mesh()` can be called after any step to upload the current
+partial mesh.  The explorer keeps the builder across orbit gestures (view changes only
+invalidate screen-space error checks, not the tree) and builds the full quality mesh after
+the gesture stops.  Do not rebuild the whole adaptive mesh synchronously on every input
+event again.

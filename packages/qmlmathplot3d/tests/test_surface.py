@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from qmlmathplot3d import CurveView3D, SurfaceMesh, adaptive_surface
+from qmlmathplot3d import AdaptiveSurfaceBuilder, CurveView3D, SurfaceMesh, adaptive_surface
 
 
 def _plane(x: float, y: float) -> float:
@@ -123,3 +123,26 @@ def test_camera_distance_changes_screen_space_refinement() -> None:
                               pixel_tolerance=1.5, max_depth=7, min_depth=1)
     assert m_far.triangle_count > 32
     assert m_near.triangle_count > m_far.triangle_count
+
+
+def test_incremental_builder_refines_across_steps_and_view_changes() -> None:
+    far = CurveView3D(eye=(0.0, -20.0, 10.0), target=(0.0, 0.0, 0.0), width=800, height=600)
+    near = CurveView3D(eye=(0.0, -6.0, 3.0), target=(0.0, 0.0, 0.0), width=800, height=600)
+    builder = AdaptiveSurfaceBuilder(
+        _bump, x_range=(-3, 3), y_range=(-3, 3), pixel_tolerance=1.5,
+        max_depth=7, min_depth=3, view=far,
+    )
+    assert not builder.done
+    assert not builder.step(max_splits=1)
+    first = builder.mesh()
+    assert first.vertex_count > 0
+    while not builder.step(max_splits=8):
+        pass
+    coarse = builder.mesh()
+    builder.set_view(near)
+    assert not builder.done
+    while not builder.step(max_splits=8):
+        pass
+    fine = builder.mesh()
+    assert fine.triangle_count >= coarse.triangle_count
+    assert max(_edge_counts(fine).values()) <= 2

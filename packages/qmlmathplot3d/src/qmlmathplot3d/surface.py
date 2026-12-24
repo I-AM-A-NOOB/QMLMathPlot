@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import math
 import struct
+import time
+from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Iterable
 
 if TYPE_CHECKING:
     from .curves import CurveView3D
 
-__all__ = ["SurfaceMesh", "adaptive_surface"]
+__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface"]
 
 Point = tuple[float, float, float]
 
@@ -152,6 +154,291 @@ def _find_leaf(root: _Node, gx: float, gy: float, n: int) -> _Node | None:
     return node
 
 
+class AdaptiveSurfaceBuilder:
+    """Incremental adaptive surface builder.
+
+    A small root mesh is always available; each :meth:`step` processes a bounded number of
+    pending quadtree leaves, so interactive callers can spread refinement over several
+    frames (the same idea as GeoGebra's per-update split budget).
+    """
+
+    def __init__(
+        self,
+        f: Callable[[float, float], float],
+        *,
+        x_range: tuple[float, float] = (-1.0, 1.0),
+        y_range: tuple[float, float] = (-1.0, 1.0),
+        tolerance: float = 0.01,
+        max_depth: int = 7,
+        min_depth: int = 1,
+        view: "CurveView3D | None" = None,
+        pixel_tolerance: float = 1.5,
+    ) -> None:
+        xmin, xmax = float(x_range[0]), float(x_range[1])
+        ymin, ymax = float(y_range[0]), float(y_range[1])
+        if not (xmax > xmin and ymax > ymin):
+            raise ValueError("x_range and y_range must be increasing and non-empty")
+        if not math.isfinite(tolerance) or tolerance <= 0.0:
+            raise ValueError("tolerance must be a positive finite number")
+        if view is not None and (not math.isfinite(pixel_tolerance) or pixel_tolerance <= 0.0):
+            raise ValueError("pixel_tolerance must be a positive finite number")
+        if max_depth < 0 or min_depth < 0 or min_depth > max_depth or max_depth > 12:
+            raise ValueError("require 0 <= min_depth <= max_depth <= 12")
+        self._f = f
+        self.xmin, self.xmax = xmin, xmax
+        self.ymin, self.ymax = ymin, ymax
+        self.tolerance = tolerance
+        self.max_depth = max_depth
+        self.min_depth = min_depth
+        self.view = view
+        self.pixel_tolerance = pixel_tolerance
+        self.n = 1 << max_depth
+        self._z_cache: dict[tuple[int, int], float] = {}
+        self._root = _Node(0, 0, 0)
+        self._pending: deque[_Node] = deque()
+        self._init_tree(self._root)
+        self._done = not self._pending
+
+    def _init_tree(self, node: _Node) -> None:
+        if node.level < self.min_depth:
+            node.split()
+            for child in node.children:  # type: ignore[union-attr]
+                self._init_tree(child)
+        elif node.level < self.max_depth:
+            self._pending.append(node)
+
+    def set_view(self, view: "CurveView3D | None") -> None:
+        if view == self.view:
+            return
+        self.view = view
+        if view is not None:
+            # Screen-space errors change with the camera; re-evaluate every leaf.  The
+            # sample cache is kept, so only the error probes (not f) are repeated.
+            self._pending = deque(
+                leaf for leaf in _leaves(self._root) if leaf.level < self.max_depth
+            )
+            self._done = not self._pending
+
+    def _sample(self, gx: int, gy: int) -> float:
+        key = (gx, gy)
+        value = self._z_cache.get(key)
+        if value is None:
+            x = self.xmin + (self.xmax - self.xmin) * gx / self.n
+            y = self.ymin + (self.ymax - self.ymin) * gy / self.n
+            try:
+                value = float(self._f(x, y))
+            except (ValueError, ZeroDivisionError, OverflowError):
+                value = math.nan
+            if not math.isfinite(value):
+                value = math.nan
+            self._z_cache[key] = value
+        return value
+
+    def _sample_grid_float(self, x: float, y: float) -> float:
+        try:
+            value = float(self._f(x, y))
+        except (ValueError, ZeroDivisionError, OverflowError):
+            return math.nan
+        return value if math.isfinite(value) else math.nan
+
+    def _error(self, node: _Node, limit: float) -> float:
+        step = self.n >> node.level
+        gx = node.ix * step
+        gy = node.iy * step
+        h = step >> 1
+        if h == 0:
+            return 0.0
+        z00, z10 = self._sample(gx, gy), self._sample(gx + step, gy)
+        z01, z11 = self._sample(gx, gy + step), self._sample(gx + step, gy + step)
+        corners = (z00, z10, z11, z01)
+        if not all(math.isfinite(z) for z in corners):
+            return math.inf
+        centres = (
+            self._sample(gx + h, gy + h), self._sample(gx + h, gy),
+            self._sample(gx + step, gy + h), self._sample(gx + h, gy + step),
+            self._sample(gx, gy + h),
+        )
+        if not all(math.isfinite(z) for z in centres):
+            return math.inf
+        zc, zb, zr, zt, zl = centres
+        x0 = self.xmin + (self.xmax - self.xmin) * gx / self.n
+        y0 = self.ymin + (self.ymax - self.ymin) * gy / self.n
+        dx = (self.xmax - self.xmin) * step / self.n
+        dy = (self.ymax - self.ymin) * step / self.n
+        mid_x, mid_y = x0 + dx * 0.5, y0 + dy * 0.5
+
+        def sample_error(x: float, y: float, za: float, zp: float) -> float:
+            if self.view is None:
+                return abs(za - zp)
+            pa, pp = self.view.project((x, y, za)), self.view.project((x, y, zp))
+            if pa is None or pp is None:
+                return 0.0
+            return math.hypot(pa[0] - pp[0], pa[1] - pp[1])
+
+        for x, y, za, zp in (
+            (mid_x, y0, zb, (z00 + z10) * 0.5),
+            (x0 + dx, mid_y, zr, (z10 + z11) * 0.5),
+            (mid_x, y0 + dy, zt, (z01 + z11) * 0.5),
+            (x0, mid_y, zl, (z00 + z01) * 0.5),
+        ):
+            err = sample_error(x, y, za, zp)
+            if err > limit:
+                return err
+        max_err = 0.0
+        for u, v, (tri, wa, wb, wc) in _FAN_PROBES:
+            px, py = x0 + u * dx, y0 + v * dy
+            z = self._sample_grid_float(px, py)
+            if not math.isfinite(z):
+                return math.inf
+            zp = wa * zc + wb * corners[tri] + wc * corners[(tri + 1) & 3]
+            err = sample_error(px, py, z, zp)
+            if err > limit:
+                return err
+            if err > max_err:
+                max_err = err
+        return max_err
+
+    def step(
+        self,
+        *,
+        max_splits: int | None = None,
+        time_budget_ms: float | None = None,
+    ) -> bool:
+        """Process pending leaves; returns True when no refinement is pending."""
+        started = time.perf_counter()
+        splits = 0
+        threshold = self.pixel_tolerance if self.view is not None else self.tolerance
+        while self._pending:
+            node = self._pending.popleft()
+            if node.children is not None or node.level >= self.max_depth:
+                continue
+            if self._error(node, threshold) > threshold:
+                node.split()
+                splits += 1
+                if node.level + 1 < self.max_depth:
+                    self._pending.extend(node.children or ())
+            if max_splits is not None and splits >= max_splits:
+                break
+            if time_budget_ms is not None and (
+                time.perf_counter() - started
+            ) * 1000.0 >= time_budget_ms:
+                break
+        self._done = not self._pending
+        return self._done
+
+    def _balance(self) -> None:
+        while True:
+            changed = False
+            for leaf in list(_leaves(self._root)):
+                if leaf.level >= self.max_depth:
+                    continue
+                step = self.n >> leaf.level
+                x0, y0 = leaf.ix * step, leaf.iy * step
+                eps = max(1e-9, step * 1e-6)
+                probes = (
+                    (x0 + step + eps, y0 + step * 0.5),
+                    (x0 - eps, y0 + step * 0.5),
+                    (x0 + step * 0.5, y0 + step + eps),
+                    (x0 + step * 0.5, y0 - eps),
+                )
+                for qx, qy in probes:
+                    neighbour = _find_leaf(self._root, qx, qy, self.n)
+                    if neighbour is not None and neighbour.level > leaf.level + 1:
+                        leaf.split()
+                        if leaf.level + 1 < self.max_depth:
+                            self._pending.extend(leaf.children or ())
+                        changed = True
+                        break
+            if not changed:
+                break
+
+    def mesh(self) -> SurfaceMesh:
+        self._balance()
+        positions: list[Point] = []
+        normals: list[Point] = []
+        vertex_map: dict[tuple[int, int], int] = {}
+
+        def vertex(gx: int, gy: int) -> int | None:
+            key = (gx, gy)
+            found = vertex_map.get(key)
+            if found is not None:
+                return found
+            x = self.xmin + (self.xmax - self.xmin) * gx / self.n
+            y = self.ymin + (self.ymax - self.ymin) * gy / self.n
+            z = self._sample(gx, gy)
+            if not math.isfinite(z):
+                return None
+            h = (self.xmax - self.xmin) / self.n
+            hy = (self.ymax - self.ymin) / self.n
+            ex, ey = max(h * 0.5, 1e-9), max(hy * 0.5, 1e-9)
+            x0, x1 = max(self.xmin, x - ex), min(self.xmax, x + ex)
+            y0, y1 = max(self.ymin, y - ey), min(self.ymax, y + ey)
+            fx = (self._sample_grid_float(x1, y) - self._sample_grid_float(x0, y)) / (x1 - x0)
+            fy = (self._sample_grid_float(x, y1) - self._sample_grid_float(x, y0)) / (y1 - y0)
+            length = math.sqrt(fx * fx + fy * fy + 1.0)
+            index = len(positions)
+            vertex_map[key] = index
+            positions.append((x, y, z))
+            normals.append((-fx / length, -fy / length, 1.0 / length))
+            return index
+
+        indices: list[int] = []
+        n = self.n
+        for leaf in _leaves(self._root):
+            step = n >> leaf.level
+            gx, gy = leaf.ix * step, leaf.iy * step
+            h = step >> 1
+            sides = {
+                "bottom": _neighbour_level(self._root, gx + h, gy - 1, n) > leaf.level,
+                "right": _neighbour_level(self._root, gx + step + 1, gy + h, n) > leaf.level,
+                "top": _neighbour_level(self._root, gx + h, gy + step + 1, n) > leaf.level,
+                "left": _neighbour_level(self._root, gx - 1, gy + h, n) > leaf.level,
+            }
+            boundary = [(gx, gy)]
+            if sides["bottom"] and h:
+                boundary.append((gx + h, gy))
+            boundary.append((gx + step, gy))
+            if sides["right"] and h:
+                boundary.append((gx + step, gy + h))
+            boundary.append((gx + step, gy + step))
+            if sides["top"] and h:
+                boundary.append((gx + h, gy + step))
+            boundary.append((gx, gy + step))
+            if sides["left"] and h:
+                boundary.append((gx, gy + h))
+            ring = [vertex(px, py) for px, py in boundary]
+            if any(v is None for v in ring):
+                continue
+            if h == 0:
+                if len(ring) == 4:
+                    a, b, c, d = ring
+                    if a is not None and b is not None and c is not None and d is not None:
+                        indices.extend((a, b, c, a, c, d))
+                continue
+            centre_i = vertex(gx + h, gy + h)
+            if centre_i is None:
+                continue
+            for i, a in enumerate(ring):
+                b = ring[(i + 1) % len(ring)]
+                if a is None or b is None:
+                    continue
+                indices.extend((centre_i, a, b))
+
+        if not positions:
+            return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        xs = [p[0] for p in positions]
+        ys = [p[1] for p in positions]
+        zs = [p[2] for p in positions]
+        return SurfaceMesh(
+            tuple(positions), tuple(normals), tuple(indices),
+            (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)),
+        )
+
+    @property
+    def done(self) -> bool:
+        return not self._pending
+
+
 def adaptive_surface(
     f: Callable[[float, float], float],
     *,
@@ -163,230 +450,14 @@ def adaptive_surface(
     view: "CurveView3D | None" = None,
     pixel_tolerance: float = 1.5,
 ) -> SurfaceMesh:
-    """Build an adaptive triangulation of ``z = f(x, y)`` over a rectangular domain.
-
-    Without ``view`` the split criterion is the absolute z-error ``tolerance`` against the
-    centre-fan triangle interpolation.  With ``view`` it is the screen-space deviation of
-    the actual point from the interpolated point in pixels (``pixel_tolerance``), so zooming
-    in refines the mesh and zooming out coarsens it.  Either way the 2:1 balance pass avoids
-    T-junction cracks, and non-finite samples are skipped.
-    """
-    xmin, xmax = float(x_range[0]), float(x_range[1])
-    ymin, ymax = float(y_range[0]), float(y_range[1])
-    if not (xmax > xmin and ymax > ymin):
-        raise ValueError("x_range and y_range must be increasing and non-empty")
-    if not math.isfinite(tolerance) or tolerance <= 0.0:
-        raise ValueError("tolerance must be a positive finite number")
-    if view is not None and (not math.isfinite(pixel_tolerance) or pixel_tolerance <= 0.0):
-        raise ValueError("pixel_tolerance must be a positive finite number")
-    if max_depth < 0 or min_depth < 0 or min_depth > max_depth or max_depth > 12:
-        raise ValueError("require 0 <= min_depth <= max_depth <= 12")
-
-    n = 1 << max_depth
-    z_cache: dict[tuple[int, int], float] = {}
-
-    def sample(gx: int, gy: int) -> float:
-        key = (gx, gy)
-        value = z_cache.get(key)
-        if value is None:
-            x = xmin + (xmax - xmin) * gx / n
-            y = ymin + (ymax - ymin) * gy / n
-            try:
-                value = float(f(x, y))
-            except (ValueError, ZeroDivisionError, OverflowError):
-                value = math.nan
-            if not math.isfinite(value):
-                value = math.nan
-            z_cache[key] = value
-        return value
-
-    def sample_grid_float(x: float, y: float) -> float:
-        try:
-            value = float(f(x, y))
-        except (ValueError, ZeroDivisionError, OverflowError):
-            return math.nan
-        return value if math.isfinite(value) else math.nan
-
-    def error(node: _Node, limit: float) -> float:
-        step = n >> node.level
-        gx = node.ix * step
-        gy = node.iy * step
-        h = step >> 1
-        if h == 0:
-            return 0.0
-        z00, z10 = sample(gx, gy), sample(gx + step, gy)
-        z01, z11 = sample(gx, gy + step), sample(gx + step, gy + step)
-        corners = (z00, z10, z11, z01)
-        if not all(math.isfinite(z) for z in corners):
-            return math.inf
-        centres = (sample(gx + h, gy + h), sample(gx + h, gy), sample(gx + step, gy + h),
-                   sample(gx + h, gy + step), sample(gx, gy + h))
-        if not all(math.isfinite(z) for z in centres):
-            return math.inf
-        zc, zb, zr, zt, zl = centres
-        x0 = xmin + (xmax - xmin) * gx / n
-        y0 = ymin + (ymax - ymin) * gy / n
-        dx = (xmax - xmin) * step / n
-        dy = (ymax - ymin) * step / n
-        mid_x, mid_y = x0 + dx * 0.5, y0 + dy * 0.5
-
-        def sample_error(x: float, y: float, za: float, zp: float) -> float:
-            if view is None:
-                return abs(za - zp)
-            pa, pp = view.project((x, y, za)), view.project((x, y, zp))
-            if pa is None or pp is None:
-                return 0.0
-            return math.hypot(pa[0] - pp[0], pa[1] - pp[1])
-
-        # Edge midpoints first.
-        for x, y, za, zp in (
-            (mid_x, y0, zb, (z00 + z10) * 0.5),
-            (x0 + dx, mid_y, zr, (z10 + z11) * 0.5),
-            (mid_x, y0 + dy, zt, (z01 + z11) * 0.5),
-            (x0, mid_y, zl, (z00 + z01) * 0.5),
-        ):
-            err = sample_error(x, y, za, zp)
-            if err > limit:
-                return err
-        # Sample a 4x4 interior grid, not just the four quarter points: quarter points
-        # can alias a periodic function (domain 13 for sin(x)cos(y) hit an exact phase
-        # where the error vanished and the whole surface stopped at a 4-cell mesh).
-        # Stop as soon as the cell is known to need a split.
-        max_err = 0.0
-        for u, v, (tri, wa, wb, wc) in _FAN_PROBES:
-            px, py = x0 + u * dx, y0 + v * dy
-            z = sample_grid_float(px, py)
-            if not math.isfinite(z):
-                return math.inf
-            zp = wa * zc + wb * corners[tri] + wc * corners[(tri + 1) & 3]
-            err = sample_error(px, py, z, zp)
-            if err > limit:
-                return err
-            if err > max_err:
-                max_err = err
-        return max_err
-
-    root = _Node(0, 0, 0)
-
-    threshold = pixel_tolerance if view is not None else tolerance
-
-    def build(node: _Node) -> None:
-        if node.level >= max_depth:
-            return
-        if node.level < min_depth or error(node, threshold) > threshold:
-            node.split()
-            for child in node.children:  # type: ignore[union-attr]
-                build(child)
-
-    build(root)
-
-    # Enforce a 2:1 balance across every side so a leaf never touches a leaf more than one
-    # level finer.  A split can make the new children adjacent to an even finer leaf, so
-    # iterate until stable.
-    while True:
-        changed = False
-        for leaf in list(_leaves(root)):
-            if leaf.level >= max_depth:
-                continue
-            step = n >> leaf.level
-            x0, y0 = leaf.ix * step, leaf.iy * step
-            eps = max(1e-9, step * 1e-6)
-            probes = (
-                (x0 + step + eps, y0 + step * 0.5),   # right
-                (x0 - eps, y0 + step * 0.5),           # left
-                (x0 + step * 0.5, y0 + step + eps),   # top
-                (x0 + step * 0.5, y0 - eps),           # bottom
-            )
-            for qx, qy in probes:
-                neighbour = _find_leaf(root, qx, qy, n)
-                if neighbour is not None and neighbour.level > leaf.level + 1:
-                    leaf.split()
-                    changed = True
-                    break
-        if not changed:
-            break
-
-    positions: list[Point] = []
-    normals: list[Point] = []
-    vertex_map: dict[tuple[int, int], int] = {}
-
-    def vertex(gx: int, gy: int) -> int | None:
-        key = (gx, gy)
-        found = vertex_map.get(key)
-        if found is not None:
-            return found
-        x = xmin + (xmax - xmin) * gx / n
-        y = ymin + (ymax - ymin) * gy / n
-        z = sample(gx, gy)
-        if not math.isfinite(z):
-            return None
-        h = (xmax - xmin) / n
-        hy = (ymax - ymin) / n
-        ex, ey = max(h * 0.5, 1e-9), max(hy * 0.5, 1e-9)
-        x0, x1 = max(xmin, x - ex), min(xmax, x + ex)
-        y0, y1 = max(ymin, y - ey), min(ymax, y + ey)
-        fx = (sample_grid_float(x1, y) - sample_grid_float(x0, y)) / (x1 - x0)
-        fy = (sample_grid_float(x, y1) - sample_grid_float(x, y0)) / (y1 - y0)
-        length = math.sqrt(fx * fx + fy * fy + 1.0)
-        index = len(positions)
-        vertex_map[key] = index
-        positions.append((x, y, z))
-        normals.append((-fx / length, -fy / length, 1.0 / length))
-        return index
-
-    indices: list[int] = []
-    for leaf in _leaves(root):
-        step = n >> leaf.level
-        gx, gy = leaf.ix * step, leaf.iy * step
-        h = step >> 1
-        # A midpoint is needed on a side shared with a finer neighbour (2:1 balance means
-        # at most one level finer, so a single midpoint suffices).
-        sides = {
-            "bottom": _neighbour_level(root, gx + h, gy - 1, n) > leaf.level,
-            "right": _neighbour_level(root, gx + step + 1, gy + h, n) > leaf.level,
-            "top": _neighbour_level(root, gx + h, gy + step + 1, n) > leaf.level,
-            "left": _neighbour_level(root, gx - 1, gy + h, n) > leaf.level,
-        }
-        boundary = [(gx, gy)]
-        if sides["bottom"] and h:
-            boundary.append((gx + h, gy))
-        boundary.append((gx + step, gy))
-        if sides["right"] and h:
-            boundary.append((gx + step, gy + h))
-        boundary.append((gx + step, gy + step))
-        if sides["top"] and h:
-            boundary.append((gx + h, gy + step))
-        boundary.append((gx, gy + step))
-        if sides["left"] and h:
-            boundary.append((gx, gy + h))
-        ring = [vertex(px, py) for px, py in boundary]
-        if any(v is None for v in ring):
-            continue
-        if h == 0:
-            # Maximum-depth leaf: no finer neighbour can exist, so use a diagonal.
-            if len(ring) == 4:
-                a, b, c, d = ring
-                if a is not None and b is not None and c is not None and d is not None:
-                    indices.extend((a, b, c, a, c, d))
-            continue
-        centre_i = vertex(gx + h, gy + h)
-        if centre_i is None:
-            continue
-        for i, a in enumerate(ring):
-            b = ring[(i + 1) % len(ring)]
-            if a is None or b is None:
-                continue
-            indices.extend((centre_i, a, b))
-
-    if not positions:
-        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-    xs = [p[0] for p in positions]
-    ys = [p[1] for p in positions]
-    zs = [p[2] for p in positions]
-    return SurfaceMesh(
-        tuple(positions), tuple(normals), tuple(indices),
-        (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)),
+    """Build an adaptive triangulation of ``z = f(x, y)`` over a rectangular domain."""
+    builder = AdaptiveSurfaceBuilder(
+        f, x_range=x_range, y_range=y_range, tolerance=tolerance,
+        max_depth=max_depth, min_depth=min_depth, view=view,
+        pixel_tolerance=pixel_tolerance,
     )
+    builder.step()
+    return builder.mesh()
 
 
 def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
