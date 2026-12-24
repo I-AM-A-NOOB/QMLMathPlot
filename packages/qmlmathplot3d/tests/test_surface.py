@@ -4,7 +4,13 @@ from __future__ import annotations
 import math
 
 import pytest
-from qmlmathplot3d import AdaptiveSurfaceBuilder, CurveView3D, SurfaceMesh, adaptive_surface
+from qmlmathplot3d import (
+    AdaptiveSurfaceBuilder,
+    CurveView3D,
+    SurfaceMesh,
+    adaptive_surface,
+    regular_surface,
+)
 
 
 def _plane(x: float, y: float) -> float:
@@ -146,3 +152,16 @@ def test_incremental_builder_refines_across_steps_and_view_changes() -> None:
     fine = builder.mesh()
     assert fine.triangle_count >= coarse.triangle_count
     assert max(_edge_counts(fine).values()) <= 2
+
+
+def test_regular_surface_is_a_fast_fixed_grid_preview() -> None:
+    mesh = regular_surface(
+        lambda x, y: x + y,
+        x_range=(-1.0, 1.0),
+        y_range=(-2.0, 2.0),
+        resolution=8,
+    )
+    assert mesh.vertex_count == 81
+    assert mesh.triangle_count == 128
+    assert mesh.bounds_min == (-1.0, -2.0, -3.0)
+    assert mesh.bounds_max == (1.0, 2.0, 3.0)

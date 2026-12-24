@@ -26,6 +26,7 @@ from qmlmathplot3d import (
     grid_mesh,
     implicit_surface,
     plot_curve3d,
+    regular_surface,
     tube_mesh,
 )
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
@@ -163,10 +164,16 @@ class SurfaceExplorer(QObject):
         self._view_distance = distance
         self._view_width, self._view_height = width, height
         if interactive:
-            # Only the axes/grid/labels follow the live camera.  Rebuilding the adaptive
-            # surface or tube on every 16 ms zoom tick made fast zooms jitter; the mesh is
-            # refined once after the gesture/animation settles.
-            if self._mesh is not None:
+            # Surface zoom gets a cheap fixed-grid preview so the surface visibly follows
+            # the wheel; the adaptive mesh refines once after the gesture settles.  The
+            # full adaptive rebuild on every 16 ms tick made fast zooms jitter.  Rotation
+            # keeps the existing mesh.
+            if self._mode == "surface":
+                if scale_changed:
+                    self._rebuild(live=True)
+                elif self._mesh is not None:
+                    self._update_axes(self._mesh)
+            elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return
         # Rotation alone keeps the current mesh; zoom/resize rebuilds it.
@@ -218,7 +225,7 @@ class SurfaceExplorer(QObject):
             self._callable = fn
         return self._callable
 
-    def _rebuild(self) -> None:
+    def _rebuild(self, *, live: bool = False) -> None:
         try:
             fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
@@ -245,15 +252,23 @@ class SurfaceExplorer(QObject):
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the
             # current mesh; a zoom/resize rebuilds it once after the animation settles.
             view = self._camera_view()
-            mesh = adaptive_surface(
-                fn,
-                x_range=(-ex, ex),
-                y_range=(-ey, ey),
-                pixel_tolerance=self._tolerance,
-                max_depth=self._max_depth,
-                min_depth=1,
-                view=view,
-            )
+            if live:
+                mesh = regular_surface(
+                    fn,
+                    x_range=(-ex, ex),
+                    y_range=(-ey, ey),
+                    resolution=32,
+                )
+            else:
+                mesh = adaptive_surface(
+                    fn,
+                    x_range=(-ex, ex),
+                    y_range=(-ey, ey),
+                    pixel_tolerance=self._tolerance,
+                    max_depth=self._max_depth,
+                    min_depth=1,
+                    view=view,
+                )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
         self._geometry.set_mesh(mesh)

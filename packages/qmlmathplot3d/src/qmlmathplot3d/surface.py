@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Callable, Iterable
 if TYPE_CHECKING:
     from .curves import CurveView3D
 
-__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface"]
+__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface", "regular_surface"]
 
 Point = tuple[float, float, float]
 
@@ -458,6 +458,79 @@ def adaptive_surface(
     )
     builder.step()
     return builder.mesh()
+
+
+def regular_surface(
+    fn: Callable[[float, float], float],
+    *,
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+    resolution: int = 32,
+) -> SurfaceMesh:
+    """Fast fixed-grid preview of ``z = fn(x, y)`` used while the camera is moving.
+
+    The final mesh is adaptive; this regular grid is cheap enough to rebuild on every
+    zoom tick and makes the surface visibly follow the scrolling range.
+    """
+    n = max(2, int(resolution))
+    x0, x1 = float(x_range[0]), float(x_range[1])
+    y0, y1 = float(y_range[0]), float(y_range[1])
+    nx, ny = n, n
+    xs = [x0 + (x1 - x0) * i / nx for i in range(nx + 1)]
+    ys = [y0 + (y1 - y0) * j / ny for j in range(ny + 1)]
+    zs: list[list[float]] = []
+    for y in ys:
+        row: list[float] = []
+        for x in xs:
+            try:
+                value = float(fn(x, y))
+            except Exception:
+                value = math.nan
+            row.append(value if math.isfinite(value) else math.nan)
+        zs.append(row)
+    if not any(math.isfinite(v) for row in zs for v in row):
+        return SurfaceMesh((), (), (), (x0, y0, 0.0), (x1, y1, 0.0))
+    dx = (x1 - x0) / nx
+    dy = (y1 - y0) / ny
+    positions: list[Point] = []
+    normals: list[Point] = []
+    index: list[int] = []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            z = zs[j][i]
+            if not math.isfinite(z):
+                z = 0.0
+            positions.append((xs[i], ys[j], z))
+            if 0 < i < nx and 0 < j < ny and all(
+                math.isfinite(zs[j + dj][i + di])
+                for di, dj in ((-1, 0), (1, 0), (0, -1), (0, 1))
+            ):
+                dzdx = (zs[j][i + 1] - zs[j][i - 1]) / (2.0 * dx)
+                dzdy = (zs[j + 1][i] - zs[j - 1][i]) / (2.0 * dy)
+                length = math.sqrt(dzdx * dzdx + dzdy * dzdy + 1.0)
+                normals.append((-dzdx / length, -dzdy / length, 1.0 / length))
+            else:
+                normals.append((0.0, 0.0, 1.0))
+    for j in range(ny):
+        for i in range(nx):
+            if not all(
+                math.isfinite(zs[j + dj][i + di])
+                for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1))
+            ):
+                continue
+            a = j * (nx + 1) + i
+            b = a + 1
+            c = a + nx + 2
+            d = a + nx + 1
+            index.extend((a, b, c, a, c, d))
+    xs_finite = [p[0] for p in positions]
+    ys_finite = [p[1] for p in positions]
+    zs_finite = [p[2] for p in positions]
+    return SurfaceMesh(
+        tuple(positions), tuple(normals), tuple(index),
+        (min(xs_finite), min(ys_finite), min(zs_finite)),
+        (max(xs_finite), max(ys_finite), max(zs_finite)),
+    )
 
 
 def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:

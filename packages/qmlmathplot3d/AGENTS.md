@@ -263,12 +263,13 @@ camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface
 now "max px err" (default 1.5).
 
 Camera event refresh is split: `setCamera(..., interactive=True)` (from a 16 ms repeating
-timer while orbiting/zooming) refreshes only axes/grid/labels; `interactive=False`
-(180 ms after the gesture) rebuilds the mesh once.  Rebuilding the adaptive surface or
-curve on every live zoom tick jittered fast zooms, so the explorer keeps the current
-full-quality mesh until the zoom settles.  Parsed Python callables are cached per
-expression/mode.  The full Python tessellation (~70 ms for the default surface) is still
-the bottleneck, not QtQuick3D geometry upload.
+timer while orbiting/zooming) refreshes axes/grid/labels and, when the zoom changes the
+visible range, a 32x32 regular preview surface (`regular_surface`, ~1.4 ms) so the surface
+visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (180 ms
+after the gesture) rebuilds the full adaptive mesh once.  Full adaptive rebuilds on every
+live tick jittered fast zooms.  Parsed Python callables are cached per expression/mode.  The
+full Python tessellation (~70 ms for the default surface) is still the bottleneck, not
+QtQuick3D geometry upload.
 
 ## First milestones
 
@@ -323,6 +324,8 @@ same target tolerance after the gesture settles (no lowered LOD).
 
 Explorer zoom accumulates wheel targets into `targetDistance` and approaches it in a
 16 ms timer (`distance += delta * 0.28`, ~200 ms to 95%).  Restarting a `NumberAnimation`
-on every wheel event stuttered fast zooms.  The live camera timer at 16 ms updates only the
-clipping range/axes/grid/labels; the surface/curve mesh is rebuilt once after the zoom
-settles.  Rotation never rebuilds the adaptive mesh.
+on every wheel event stuttered fast zooms.  The live camera timer at 16 ms updates the
+clipping range/axes/grid/labels and a regular preview surface; rotation never rebuilds the
+mesh.  After the zoom settles the adaptive surface (or curve tube) is rebuilt once at the
+new visible range.  With GGB's visible-range clipping the surface fills the visible x/y
+region at every zoom; zooming changes the sampled function detail, not the screen footprint.
