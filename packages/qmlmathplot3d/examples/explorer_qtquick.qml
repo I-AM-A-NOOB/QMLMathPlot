@@ -34,9 +34,11 @@ ApplicationWindow {
         "sin(3*t), cos(3*t), t / 4",
         "cos(t), sin(2*t), sin(3*t)"
     ]
+    readonly property var circleSamples: ["1", "2", "3"]
     readonly property var activeSamples:
         explorer.mode === "implicit" ? implicitSamples
-        : explorer.mode === "curve" ? curveSamples : surfaceSamples
+        : explorer.mode === "curve" ? curveSamples
+        : explorer.mode === "circle" ? circleSamples : surfaceSamples
 
     // Orbit camera in scene space (QtQuick3D is Y-up).
     property real yaw: 28.0
@@ -150,7 +152,8 @@ ApplicationWindow {
                 model: [
                     { text: "z = f(x,y)", value: "surface" },
                     { text: "F(x,y,z) = 0", value: "implicit" },
-                    { text: "curve (t -> x,y,z)", value: "curve" }
+                    { text: "curve (t -> x,y,z)", value: "curve" },
+                    { text: "circle (analytic)", value: "circle" }
                 ]
                 textRole: "text"
                 valueRole: "value"
@@ -160,7 +163,9 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
-            Label { text: explorer.mode === "implicit" ? "F =" : "z =" }
+            Label { text: explorer.mode === "implicit" ? "F ="
+                    : explorer.mode === "circle" ? "r ="
+                    : explorer.mode === "curve" ? "curve =" : "z =" }
             TextField {
                 id: expressionField
                 objectName: "expressionField"
@@ -169,6 +174,8 @@ ApplicationWindow {
                     ? "x,y,z expression: x*x + y*y + z*z - 1 …"
                     : explorer.mode === "curve"
                     ? "x(t), y(t), z(t): cos(t), sin(t), t / 3 …"
+                    : explorer.mode === "circle"
+                    ? "radius: 2"
                     : "x,y expression: sin(x)*cos(y) …"
                 onAccepted: window.draw()
             }
@@ -425,6 +432,7 @@ ApplicationWindow {
                   + "· surface mode: max px err = screen-space error vs the centre-fan triangles (smaller = finer)\n"
                   + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· implicit mode: F(x,y,z)=0 marching cubes; GGB rule ~40 px/cell, capped at max cells (25)\n"
+                  + "· circle mode: analytic conic path with GGB longitude formula (~round at every zoom)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
     }

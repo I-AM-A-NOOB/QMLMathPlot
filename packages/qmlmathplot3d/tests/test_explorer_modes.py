@@ -119,3 +119,24 @@ def test_curve_mesh_follows_zoom_but_not_rotation() -> None:
 
     explorer.setCamera(45.0, 24.0, 15.0, 900.0, 700.0, interactive=False)
     assert geometry.mesh is zoomed, "rotation alone must not rebuild the curve"
+
+
+def test_circle_mode_rebuilds_on_zoom_not_rotation() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("circle")
+    initial = geometry.mesh
+    assert initial is not None and initial.triangle_count > 0
+
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    zoomed = geometry.mesh
+    assert zoomed is not initial and zoomed is not None
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is not zoomed
+
+    settled = geometry.mesh
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    assert geometry.mesh is settled
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is settled

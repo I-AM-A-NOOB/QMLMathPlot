@@ -23,6 +23,7 @@ from qmlmathplot3d import (
     axes_meshes,
     axis_ticks_meshes,
     camera_axis_layout,
+    circle_operations,
     grid_mesh,
     implicit_resolution,
     implicit_surface,
@@ -251,7 +252,7 @@ class SurfaceExplorer(QObject):
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
-        if mode not in ("surface", "implicit", "curve"):
+        if mode not in ("surface", "implicit", "curve", "circle"):
             return
         if mode == self._mode:
             return
@@ -260,6 +261,8 @@ class SurfaceExplorer(QObject):
             self._expression = "x*x + y*y + z*z - 1"
         elif mode == "curve":
             self._expression = "cos(t), sin(t), t / 3"
+        elif mode == "circle":
+            self._expression = "2"
         else:
             self._expression = "sin(x) * cos(y)"
         self.expressionChanged.emit()
@@ -283,6 +286,8 @@ class SurfaceExplorer(QObject):
         if key != self._callable_key or self._callable is None:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
+            elif self._mode == "circle":
+                fn = None
             else:
                 fn = _make_function(self._expression, implicit=self._mode == "implicit")
             self._callable_key = key
@@ -292,7 +297,13 @@ class SurfaceExplorer(QObject):
     def _rebuild(self, *, live: bool = False) -> None:
         self._needs_refine = bool(live)
         try:
-            fn = self._callable_for_current()
+            if self._mode == "circle":
+                radius = float(self._expression)
+                if radius <= 0.0:
+                    raise ValueError("radius must be positive")
+                fn = None
+            else:
+                fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
             self._error = str(exc)
             self.errorChanged.emit()
@@ -321,6 +332,11 @@ class SurfaceExplorer(QObject):
             view = self._camera_view()
             t_range = _auto_curve_t_range(fn, extents)
             operations = plot_curve3d(fn, t_range, view)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
+        elif self._mode == "circle":
+            view = self._camera_view()
+            operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
+                                           radius, view)
             mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed

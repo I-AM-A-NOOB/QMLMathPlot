@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: GeoGebra GmbH
 # SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
-# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified 2026-12-23.
+# Portions derived from GeoGebra, licensed under the EUPL-1.2; modified 2026-12-24.
 # Retain the upstream copyright and licence notices; see THIRD_PARTY_NOTICES.md and
 # LICENSES/EUPL-1.2.txt.
 """Adaptive 3-D parametric curves, informed by GeoGebra's CurvePlotter.
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CurveView3D",
+    "calc_arc_longitudes",
+    "circle_operations",
+    "ellipse_operations",
     "plot_curve3d",
     "tube_mesh",
 ]
@@ -250,6 +253,96 @@ def plot_curve3d(
     if has_current:
         operations.append(("END",))
     return operations
+
+
+def calc_arc_longitudes(radius: float, pixels_per_world: float,
+                       *, max_longitude: int = 1024) -> int:
+    """GGB PlotterBrush.calcArcLongitudesNeeded: choose circle segment count.
+
+    GGB doubles the longitude from 8 while ``longitude**2 <= 4 * radius * pi * scale``
+    (screen-space radius times pi), capped at the backend's maximum.  This keeps a
+    circle visually round instead of letting an adaptive curve sampler collapse it.
+    """
+    if radius <= 0.0 or pixels_per_world <= 0.0:
+        raise ValueError("radius and pixels_per_world must be positive")
+    if max_longitude < 8:
+        raise ValueError("max_longitude must be at least 8")
+    size = radius * math.pi * pixels_per_world
+    if size > 262144.0:
+        return max_longitude
+    longitude = 8
+    while longitude * longitude <= 4.0 * size and longitude < max_longitude:
+        longitude *= 2
+    return min(longitude, max_longitude)
+
+
+def _orthonormal_basis(normal: Point) -> tuple[Point, Point, Point]:
+    n = _normalize(normal)
+    # Prefer the x axis as the first in-plane axis so an xy ellipse has semi_u on x.
+    ref = (1.0, 0.0, 0.0)
+    if abs(_dot(n, ref)) > 0.9:
+        ref = (0.0, 1.0, 0.0)
+    u = _normalize(_sub(ref, (n[0] * _dot(ref, n), n[1] * _dot(ref, n), n[2] * _dot(ref, n))))
+    v = _normalize(_cross(n, u))
+    return u, v, n
+
+
+def circle_operations(center: Point, normal: Point, radius: float,
+                      view: CurveView3D, *, max_longitude: int = 1024) -> Operations:
+    """Analytic circle operations (GGB DrawConic3D circle path)."""
+    if radius <= 0.0:
+        raise ValueError("radius must be positive")
+    u, v, _n = _orthonormal_basis(normal)
+    scale = 1.0 / view.world_per_pixel(center)
+    longitude = calc_arc_longitudes(radius, scale, max_longitude=max_longitude)
+    points: list[Point] = []
+    for i in range(longitude + 1):
+        angle = 2.0 * math.pi * i / longitude
+        ca, sa = math.cos(angle), math.sin(angle)
+        points.append((
+            center[0] + radius * (u[0] * ca + v[0] * sa),
+            center[1] + radius * (u[1] * ca + v[1] * sa),
+            center[2] + radius * (u[2] * ca + v[2] * sa),
+        ))
+    ops: Operations = [("MOVE_TO", points[0][0], points[0][1], points[0][2])]
+    for p in points[1:]:
+        ops.append(("LINE_TO", p[0], p[1], p[2]))
+    ops.append(("END",))
+    return ops
+
+
+def ellipse_operations(center: Point, normal: Point, semi_u: float, semi_v: float,
+                       view: CurveView3D, *, angle_u: float = 0.0,
+                       longitude: int | None = None, max_longitude: int = 1024) -> Operations:
+    """Analytic ellipse operations in the plane ``normal`` (GGB arcEllipse path)."""
+    if semi_u <= 0.0 or semi_v <= 0.0:
+        raise ValueError("semi-axes must be positive")
+    u, v, _n = _orthonormal_basis(normal)
+    if angle_u:
+        ca, sa = math.cos(angle_u), math.sin(angle_u)
+        u2 = (u[0] * ca + v[0] * sa, u[1] * ca + v[1] * sa, u[2] * ca + v[2] * sa)
+        v2 = (-u[0] * sa + v[0] * ca, -u[1] * sa + v[1] * ca, -u[2] * sa + v[2] * ca)
+        u, v = u2, v2
+    if longitude is None:
+        scale = 1.0 / view.world_per_pixel(center)
+        longitude = max(64, calc_arc_longitudes(max(semi_u, semi_v), scale,
+                                                max_longitude=max_longitude))
+    if longitude < 8:
+        raise ValueError("longitude must be at least 8")
+    points: list[Point] = []
+    for i in range(longitude + 1):
+        angle = 2.0 * math.pi * i / longitude
+        ca, sa = math.cos(angle), math.sin(angle)
+        points.append((
+            center[0] + semi_u * ca * u[0] + semi_v * sa * v[0],
+            center[1] + semi_u * ca * u[1] + semi_v * sa * v[1],
+            center[2] + semi_u * ca * u[2] + semi_v * sa * v[2],
+        ))
+    ops: Operations = [("MOVE_TO", points[0][0], points[0][1], points[0][2])]
+    for p in points[1:]:
+        ops.append(("LINE_TO", p[0], p[1], p[2]))
+    ops.append(("END",))
+    return ops
 
 
 def _paths(operations: Iterable[tuple[object, ...]]) -> list[list[Point]]:

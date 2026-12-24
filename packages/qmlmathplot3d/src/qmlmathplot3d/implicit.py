@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
 # Portions derived from GeoGebra's GeoImplicitSurface.java (EUPL-1.2);
-# modified 2026-12-23. Retain the upstream copyright and licence notices; see
+# modified 2026-12-24. Retain the upstream copyright and licence notices; see
 # THIRD_PARTY_NOTICES.md and LICENSES/EUPL-1.2.txt.
 """GGB-style marching cubes for implicit surfaces ``F(x, y, z) = 0``.
 

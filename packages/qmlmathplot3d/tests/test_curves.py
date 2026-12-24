@@ -3,7 +3,14 @@ from __future__ import annotations
 import math
 
 import pytest
-from qmlmathplot3d import CurveView3D, plot_curve3d, tube_mesh
+from qmlmathplot3d import (
+    CurveView3D,
+    calc_arc_longitudes,
+    circle_operations,
+    ellipse_operations,
+    plot_curve3d,
+    tube_mesh,
+)
 
 
 def _view() -> CurveView3D:
@@ -77,3 +84,33 @@ def test_invalid_inputs_are_rejected() -> None:
     ops = plot_curve3d(lambda t: (t, 0.0, 0.0), (0.0, 1.0), view)
     with pytest.raises(ValueError):
         tube_mesh(ops, view, sides=2)
+
+
+def test_circle_uses_ggb_arc_longitude_rule_and_closes() -> None:
+    view = _view()
+    # radius 1, 300 px per world unit: lon^2 <= 4*pi*300 -> 64.
+    assert calc_arc_longitudes(1.0, 300.0) == 64
+    ops = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, view)
+    expected = calc_arc_longitudes(1.0, 1.0 / view.world_per_pixel((0.0, 0.0, 0.0)))
+    lines = [op for op in ops if op[0] == "LINE_TO"]
+    assert len(lines) == expected
+    first = ops[0]
+    last = lines[-1]
+    assert first[1:] == pytest.approx(last[1:])
+    for op in lines:
+        assert sum(v * v for v in op[1:]) == pytest.approx(1.0, abs=1e-5)
+    mesh = tube_mesh(ops, view, sides=16)
+    assert mesh.vertex_count > 0 and mesh.triangle_count > 0
+
+
+def test_ellipse_is_analytic_and_closed() -> None:
+    view = _view()
+    ops = ellipse_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 2.0, 1.0, view)
+    assert ops[0][0] == "MOVE_TO" and ops[-1][0] == "END"
+    assert len([op for op in ops if op[0] == "LINE_TO"]) >= 64
+    # First and last points coincide; scan semi-axis extents.
+    xs = [op[1] for op in ops if op[0] in ("MOVE_TO", "LINE_TO")]
+    ys = [op[2] for op in ops if op[0] in ("MOVE_TO", "LINE_TO")]
+    assert max(xs) == pytest.approx(2.0, abs=2e-6)
+    assert max(ys) == pytest.approx(1.0, abs=2e-6)
+    assert ops[0][1:] == pytest.approx(ops[-2][1:]) if ops[-2][0] == "LINE_TO" else True
