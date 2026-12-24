@@ -24,6 +24,8 @@ from qmlmathplot3d import (
     axis_ticks_meshes,
     camera_axis_layout,
     circle_operations,
+    clip_operations,
+    ellipsoid_mesh,
     grid_mesh,
     implicit_resolution,
     implicit_surface,
@@ -314,29 +316,40 @@ class SurfaceExplorer(QObject):
         )
         ex, ey, ez = extents
         if self._mode == "implicit":
-            cells = implicit_resolution(
-                extents,
-                distance=self._view_distance,
-                fov_deg=45.0,
-                height=int(self._view_height),
-                max_cells=self._resolution,
-            )
-            if live:
-                cells = tuple(min(cell, 12) for cell in cells)
-            mesh = implicit_surface(
-                fn,
-                bounds=((-ex, -ey, -ez), (ex, ey, ez)),
-                resolution=cells,
-            )
+            quadric = _ellipsoid_from_expression(self._expression)
+            if quadric is not None:
+                # GGB draws spheres/ellipsoids as analytic longitude/latitude quadrics,
+                # not Marching Cubes; this keeps them round under zoom.
+                center, radii = quadric
+                view = self._camera_view()
+                mesh = ellipsoid_mesh(center, radii, view,
+                                      longitude=32 if live else None)
+            else:
+                cells = implicit_resolution(
+                    extents,
+                    distance=self._view_distance,
+                    fov_deg=45.0,
+                    height=int(self._view_height),
+                    max_cells=self._resolution,
+                )
+                if live:
+                    cells = tuple(min(cell, 12) for cell in cells)
+                mesh = implicit_surface(
+                    fn,
+                    bounds=((-ex, -ey, -ez), (ex, ey, ez)),
+                    resolution=cells,
+                )
         elif self._mode == "curve":
             view = self._camera_view()
             t_range = _auto_curve_t_range(fn, extents)
             operations = plot_curve3d(fn, t_range, view)
+            operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
             mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
+            operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
             mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
@@ -426,6 +439,46 @@ def _make_curve3d(text: str):
         return (values[0], values[1], values[2])
 
     return evaluate
+
+
+def _ellipsoid_from_expression(text: str):
+    """Recognise an axis-aligned ellipsoid/sphere in the demo's F(x,y,z) input.
+
+    The library itself does not parse algebra; this host-side convenience mirrors the
+    role of GeoGebra's algebra kernel, which classifies a quadratic as a quadric before
+    choosing DrawQuadric3D instead of the implicit Marching-Cubes path.
+    """
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr
+
+    x, y, z = sp.symbols("x y z")
+    try:
+        expression = parse_expr(text, local_dict={"x": x, "y": y, "z": z})
+        poly = sp.Poly(expression, x, y, z)
+    except Exception:
+        return None
+    if poly.total_degree() != 2:
+        return None
+    a = poly.coeff_monomial(x * x)
+    b = poly.coeff_monomial(y * y)
+    c = poly.coeff_monomial(z * z)
+    if not (a and b and c):
+        return None
+    # Reject cross terms and other quadratic monomials.
+    if any(poly.coeff_monomial(m) != 0 for m in (x * y, x * z, y * z)):
+        return None
+    d = poly.coeff_monomial(x)
+    e = poly.coeff_monomial(y)
+    f = poly.coeff_monomial(z)
+    g = poly.coeff_monomial(1)
+    cx, cy, cz = -d / (2 * a), -e / (2 * b), -f / (2 * c)
+    g0 = g - (a * cx * cx + b * cy * cy + c * cz * cz)
+    if not (a * g0 < 0 and b * g0 < 0 and c * g0 < 0):
+        return None
+    radii = (sp.sqrt(-g0 / a), sp.sqrt(-g0 / b), sp.sqrt(-g0 / c))
+    if any(not r.is_real or float(r) <= 0.0 for r in radii):
+        return None
+    return (float(cx), float(cy), float(cz)), tuple(float(r) for r in radii)
 
 
 def _make_function(text: str, *, implicit: bool = False):

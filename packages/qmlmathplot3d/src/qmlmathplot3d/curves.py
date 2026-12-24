@@ -25,6 +25,7 @@ __all__ = [
     "calc_arc_longitudes",
     "circle_operations",
     "ellipse_operations",
+    "clip_operations",
     "plot_curve3d",
     "tube_mesh",
 ]
@@ -363,6 +364,85 @@ def _paths(operations: Iterable[tuple[object, ...]]) -> list[list[Point]]:
     if current:
         paths.append(current)
     return paths
+
+
+def _clip_segment(p0: Point, p1: Point, lo: Point, hi: Point) -> tuple[Point, Point] | None:
+    """Liang-Barsky clip of one 3-D segment against an axis-aligned box."""
+    d = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+    t0, t1 = 0.0, 1.0
+    for axis in range(3):
+        if abs(d[axis]) < 1e-15:
+            if p0[axis] < lo[axis] or p0[axis] > hi[axis]:
+                return None
+            continue
+        inv = 1.0 / d[axis]
+        a = (lo[axis] - p0[axis]) * inv
+        b = (hi[axis] - p0[axis]) * inv
+        enter, leave = (a, b) if a <= b else (b, a)
+        t0 = max(t0, enter)
+        t1 = min(t1, leave)
+        if t0 > t1 + 1e-12:
+            return None
+    return (
+        (p0[0] + d[0] * t0, p0[1] + d[1] * t0, p0[2] + d[2] * t0),
+        (p0[0] + d[0] * t1, p0[1] + d[1] * t1, p0[2] + d[2] * t1),
+    )
+
+
+def clip_operations(operations: Operations, lo: Point, hi: Point) -> Operations:
+    """Clip world-space path operations to an axis-aligned box.
+
+    GGB renders into a clipping cube; a conic/curve is cut at the cube faces.  Rebuilding
+    the clipped polyline here keeps us from drawing outside that visible range (a full
+    tube otherwise stays visible until the GPU frustum cuts it at the viewport edge).
+    """
+    if any(hi[i] <= lo[i] for i in range(3)):
+        return []
+    out: Operations = []
+    current: Point | None = None
+    active = False
+    last: Point | None = None
+
+    def end_path() -> None:
+        nonlocal active, last
+        if active:
+            out.append(("END",))
+        active = False
+        last = None
+
+    for operation in operations:
+        kind = operation[0]
+        if kind == "MOVE_TO":
+            end_path()
+            current = (float(operation[1]), float(operation[2]), float(operation[3]))
+        elif kind == "LINE_TO":
+            point = (float(operation[1]), float(operation[2]), float(operation[3]))
+            if current is None:
+                current = point
+                continue
+            clipped = _clip_segment(current, point, lo, hi)
+            if clipped is None:
+                end_path()
+                current = point
+                continue
+            start, end = clipped
+            if not active or last is None or _norm(_sub(last, start)) > 1e-12:
+                out.append(("MOVE_TO", start[0], start[1], start[2]))
+                active = True
+            if _norm(_sub(end, start)) > 1e-12:
+                out.append(("LINE_TO", end[0], end[1], end[2]))
+                last = end
+            else:
+                last = start
+            # If the segment left the box, the next visible segment must start a new path.
+            if _norm(_sub(end, point)) > 1e-12:
+                end_path()
+            current = point
+        elif kind == "END":
+            end_path()
+            current = None
+    end_path()
+    return out
 
 
 def tube_mesh(

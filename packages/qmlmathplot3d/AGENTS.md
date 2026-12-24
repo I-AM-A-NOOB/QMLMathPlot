@@ -1,7 +1,7 @@
 # AGENTS.md — QMLMathPlot3D
 
 Working notes for agents and contributors. Keep this file current: decisions, traps, and
-"what not to retry" belong here. This is a new project; the renderer is not implemented yet.
+"what not to retry" belong here. This is a new project; the renderer is an early prototype.
 
 ## Identity and relationship to QMLMathPlot
 
@@ -334,3 +334,26 @@ clipping range/axes/grid/labels and a regular preview surface; rotation never re
 mesh.  After the zoom settles the adaptive surface (or curve tube) is rebuilt once at the
 new visible range.  With GGB's visible-range clipping the surface fills the visible x/y
 region at every zoom; zooming changes the sampled function detail, not the screen footprint.
+
+## GeoGebra special-shape paths (do not send everything through Marching Cubes)
+
+GGB's 3D view classifies quadratic objects before choosing a plotter:
+
+- **Conics** (`GeoConic3D` -> `DrawConic3D`): circle / ellipse / hyperbola / parabola.
+  Circles use `PlotterBrush.calcArcLongitudesNeeded` (`8..1024` segments) and, when the
+  circle is only partly visible, draw the visible angular arc.  Our `curves.py` ports the
+  longitude formula (`calc_arc_longitudes`) and `circle_operations` / `ellipse_operations`.
+  The explorer clips the resulting world path with `clip_operations` to the visible
+  clipping-cube range, like GGB's global clip planes.
+- **Quadrics** (`GeoQuadric3D` -> `DrawQuadric3D`): sphere, ellipsoid, hyperboloids,
+  paraboloids, cone, cylinder, planes.  Sphere/ellipsoid use analytic longitude/latitude
+  meshes with `PlotterSurface.calcSphereLongitudesNeeded` (`8..1024`), so they stay round
+  under zoom instead of showing Marching-Cubes facets.  Our `quadrics.py` ports that
+  longitude rule and analytic sphere/ellipsoid meshes.  The explorer's implicit mode
+  recognises an axis-aligned ellipsoid/sphere in the host-side SymPy parser and chooses
+  the analytic mesh; other quadrics still fall back to Marching Cubes.
+- **Remaining GGB quadric special cases** to port when needed: hyperboloid one/two sheets,
+  paraboloid / hyperbolic paraboloid, cone, cylinder, plus their partial-visibility angle
+  clipping.  Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
+- **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
+  adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.

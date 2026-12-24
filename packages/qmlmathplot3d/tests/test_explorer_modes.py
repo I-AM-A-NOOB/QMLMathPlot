@@ -140,3 +140,27 @@ def test_circle_mode_rebuilds_on_zoom_not_rotation() -> None:
     assert geometry.mesh is settled
     explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
     assert geometry.mesh is settled
+
+
+def test_ellipsoid_detection_uses_the_analytic_quadric_path() -> None:
+    module = _explorer_module()
+    assert module._ellipsoid_from_expression("x*x + y*y + z*z - 1") == (
+        (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+    )
+    assert module._ellipsoid_from_expression("x*x/4 + y*y/4 + z*z - 1") == (
+        (0.0, 0.0, 0.0), (2.0, 2.0, 1.0)
+    )
+    assert module._ellipsoid_from_expression("x*x - y*y - z*z") is None
+
+
+def test_implicit_sphere_rebuilds_smoothly_on_zoom() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("implicit")
+    explorer.setCamera(28.0, 24.0, 9.0, 900.0, 700.0, interactive=False)
+    far = geometry.mesh
+    explorer.setCamera(28.0, 24.0, 2.5, 900.0, 700.0, interactive=False)
+    near = geometry.mesh
+    assert far is not None and near is not None
+    assert near.vertex_count > far.vertex_count

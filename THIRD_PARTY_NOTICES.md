@@ -22,6 +22,7 @@ mathematical plotting code. The derived files are:
 - `packages/qmlmathplot/src/qmlmathplot/shaders/interval_path.comp`
 - `packages/qmlmathplot3d/src/qmlmathplot3d/implicit.py`
 - `packages/qmlmathplot3d/src/qmlmathplot3d/curves.py`
+- `packages/qmlmathplot3d/src/qmlmathplot3d/quadrics.py`
 
 Relevant upstream areas include:
 
@@ -32,6 +33,10 @@ Relevant upstream areas include:
   `CurveSegmentPlotter`)
 - `source/shared/common/src/main/java/org/geogebra/common/geogebra3D/kernel3D/implicit3D/`
   (`GeoImplicitSurface` marching-cubes table and cube numbering)
+- `source/shared/common/src/main/java/org/geogebra/common/geogebra3D/euclidian3D/openGL/`
+  (`PlotterBrush`, `PlotterSurface` longitude formulas)
+- `source/shared/common/src/main/java/org/geogebra/common/geogebra3D/euclidian3D/draw/`
+  (`DrawConic3D`, `DrawQuadric3D` visibility/clipping and quadric paths)
 
 Upstream project: <https://github.com/geogebra/geogebra>.
 

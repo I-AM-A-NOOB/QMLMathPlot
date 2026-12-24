@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import pytest
+from qmlmathplot3d import (
+    CurveView3D,
+    calc_sphere_longitudes,
+    circle_operations,
+    clip_operations,
+    ellipsoid_mesh,
+    sphere_mesh,
+)
+
+
+def _view(distance: float = 9.0, width: int = 900, height: int = 700) -> CurveView3D:
+    return CurveView3D(eye=(distance * 0.5, -distance, distance * 0.4),
+                       target=(0.0, 0.0, 0.0), width=width, height=height)
+
+
+def test_sphere_longitudes_follow_ggb_formula() -> None:
+    assert calc_sphere_longitudes(1.0, 94.0) == 64
+    zoomed = calc_sphere_longitudes(1.0, 400.0)
+    assert zoomed > 64
+    assert zoomed == 128 or zoomed == 256
+    with pytest.raises(ValueError):
+        calc_sphere_longitudes(0.0, 100.0)
+
+
+def test_sphere_and_ellipsoid_meshes_are_outward_and_resize_with_zoom() -> None:
+    near = sphere_mesh((0.0, 0.0, 0.0), 1.0, _view(distance=2.5))
+    far = sphere_mesh((0.0, 0.0, 0.0), 1.0, _view(distance=15.0))
+    assert near.vertex_count > far.vertex_count
+    assert near.triangle_count > far.triangle_count
+    for mesh in (near, far):
+        for i in range(0, len(mesh.indices), 3):
+            a, b, c = (mesh.positions[k] for k in mesh.indices[i:i + 3])
+            u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+            v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+            n = mesh.normals[mesh.indices[i]]
+            cross = (u[1] * v[2] - u[2] * v[1],
+                     u[2] * v[0] - u[0] * v[2],
+                     u[0] * v[1] - u[1] * v[0])
+            dot = cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2]
+            assert dot >= -1e-9
+    ell = ellipsoid_mesh((0.0, 0.0, 0.0), (2.0, 2.0, 1.0), _view())
+    assert ell.bounds_min == (-2.0, -2.0, -1.0)
+    assert ell.bounds_max == (2.0, 2.0, 1.0)
+
+
+def test_circle_is_clipped_to_the_visible_box() -> None:
+    view = _view()
+    ops = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 2.0, view)
+    clipped = clip_operations(ops, (-1.5, -1.5, -1.5), (1.5, 1.5, 1.5))
+    points = [p for op in clipped if op[0] in ("MOVE_TO", "LINE_TO")
+              for p in (op[1:],)]
+    assert points
+    assert all(abs(v) <= 1.5 + 1e-9 for p in points for v in p)
+    # The circle (radius 2) is entirely outside the ±1 box, so nothing is drawn.
+    assert clip_operations(ops, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)) == []
