@@ -262,13 +262,13 @@ surfaces/curves with the current orbit view; camera-distance auto-fit is skipped
 camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
 now "max px err" (default 1.5).
 
-Camera event refresh is split: `setCamera(..., interactive=True)` (from a 33 ms repeating
-timer while orbiting/zooming) rebuilds axes/grid/labels and a **coarse** surface (depth <=
-5, ~2.5x pixel error, ~11-15 ms, ~700-1000 verts for the default `sin(x)cos(y)`);
-`interactive=False` (180 ms after the gesture) rebuilds the full-quality mesh (~70 ms after
-the error-probe early-exit and precomputed fan-barycentric optimisations; it was ~126 ms).
-Parsed Python callables are cached per expression/mode.  The full Python tessellation is
-still the bottleneck, not QtQuick3D geometry upload.
+Camera event refresh is split: `setCamera(..., interactive=True)` (from a 16 ms repeating
+timer while orbiting/zooming) refreshes only axes/grid/labels; `interactive=False`
+(180 ms after the gesture) rebuilds the mesh once.  Rebuilding the adaptive surface or
+curve on every live zoom tick jittered fast zooms, so the explorer keeps the current
+full-quality mesh until the zoom settles.  Parsed Python callables are cached per
+expression/mode.  The full Python tessellation (~70 ms for the default surface) is still
+the bottleneck, not QtQuick3D geometry upload.
 
 ## First milestones
 
@@ -310,21 +310,19 @@ still the bottleneck, not QtQuick3D geometry upload.
 Adaptive surface refinement is incremental: `AdaptiveSurfaceBuilder` starts with a small
 root mesh at `min_depth` and `step(time_budget_ms=...)` processes a bounded number of
 quadtree leaves per call; `mesh()` can be called after any step to upload the current
-partial mesh.  The explorer keeps the builder across orbit gestures (view changes only
-invalidate screen-space error checks, not the tree) and builds the full quality mesh after
-the gesture stops.  Do not rebuild the whole adaptive mesh synchronously on every input
-event again.
+partial mesh.  It remains available for hosts that can tolerate per-frame partial meshes;
+the bundled explorer defers the rebuild until the gesture settles to avoid zoom jitter.
 
 
 Camera/range alignment with GeoGebra: `camera_axis_layout` uses the medium clipping-cube
 reduction, so the horizontal (math x/y) plane's projected diagonal equals the viewport
 width; z follows the viewport height.  Rotation only changes the camera (the existing
-adaptive mesh is kept); zoom/resize changes the visible range and refines with the same
-target tolerance through `AdaptiveSurfaceBuilder`, not a permanently lowered LOD.
+adaptive mesh is kept); zoom/resize changes the visible range and rebuilds the mesh at the
+same target tolerance after the gesture settles (no lowered LOD).
 
 
-Explorer zoom uses a 200 ms `NumberAnimation` on camera distance (GGB's
-`ANIMATION_DURATION = 0.005`, i.e. 1/0.005 s) with an ease-out curve.  The live camera
-timer runs at 16 ms so the clipping range/axes expand smoothly while zooming; the adaptive
-mesh is incrementally refined during the animation and fully refined after the gesture.
-Rotation never rebuilds the adaptive mesh.
+Explorer zoom accumulates wheel targets into `targetDistance` and approaches it in a
+16 ms timer (`distance += delta * 0.28`, ~200 ms to 95%).  Restarting a `NumberAnimation`
+on every wheel event stuttered fast zooms.  The live camera timer at 16 ms updates only the
+clipping range/axes/grid/labels; the surface/curve mesh is rebuilt once after the zoom
+settles.  Rotation never rebuilds the adaptive mesh.

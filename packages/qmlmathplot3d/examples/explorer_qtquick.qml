@@ -42,15 +42,16 @@ ApplicationWindow {
     property real yaw: 28.0
     property real pitch: 24.0
     property real distance: 9.0
+    property real targetDistance: 9.0
     property bool cameraDirty: false
 
-    // GGB animates scale over ~200 ms instead of jumping to the wheel target.
+    // Accumulate wheel targets and interpolate at frame rate.  Restarting a
+    // NumberAnimation on every wheel event made fast zooms stutter.
     function zoomBy(factor) {
-        const base = zoomAnimation.running ? zoomAnimation.to : window.distance;
-        zoomAnimation.stop();
-        zoomAnimation.from = window.distance;
-        zoomAnimation.to = Math.max(2.5, Math.min(30, base * factor));
-        zoomAnimation.start();
+        targetDistance = Math.max(2.5, Math.min(30, targetDistance * factor));
+    }
+    function stopZoom() {
+        targetDistance = window.distance;
     }
 
     function cameraX() { return distance * Math.cos(pitch * Math.PI / 180) * Math.sin(yaw * Math.PI / 180); }
@@ -81,6 +82,7 @@ ApplicationWindow {
         depthSpin.value = explorer.maxDepth;
         resolutionSpin.value = explorer.resolution;
         window.distance = explorer.cameraDistance;
+        window.targetDistance = window.distance;
         cameraMoved();
         window.updateStatus();
     }
@@ -89,6 +91,7 @@ ApplicationWindow {
         target: explorer
         function onCameraDistanceChanged() {
             window.distance = explorer.cameraDistance;
+            window.targetDistance = window.distance;
         }
     }
 
@@ -122,13 +125,20 @@ ApplicationWindow {
     onPitchChanged: cameraMoved()
     onDistanceChanged: cameraMoved()
 
-    NumberAnimation {
-        id: zoomAnimation
-        objectName: "zoomAnimation"
-        target: window
-        property: "distance"
-        duration: 200
-        easing.type: Easing.OutCubic
+    // Exponential approach with tau ~50 ms: ~95% in 200 ms, independent of wheel speed.
+    Timer {
+        id: zoomTimer
+        objectName: "zoomTimer"
+        interval: 16
+        repeat: true
+        running: Math.abs(window.targetDistance - window.distance) > 0.0005
+        onTriggered: {
+            const delta = window.targetDistance - window.distance;
+            if (Math.abs(delta) < 0.002)
+                window.distance = window.targetDistance;
+            else
+                window.distance += delta * 0.28;
+        }
     }
 
     header: ToolBar {
@@ -211,9 +221,10 @@ ApplicationWindow {
             Button {
                 text: "Reset view"
                 onClicked: {
-                    zoomAnimation.stop();
+                    window.stopZoom();
                     window.yaw = 28; window.pitch = 24;
                     window.distance = explorer.cameraDistance;
+                    window.targetDistance = window.distance;
                 }
             }
             Label { id: errorLabel; color: "#ff8080"; text: explorer.error }
@@ -343,7 +354,7 @@ ApplicationWindow {
                 property real pressYaw: 0
                 property real pressPitch: 0
                 onPressed: function(mouse) {
-                    zoomAnimation.stop();
+                    window.stopZoom();
                     pressX = mouse.x; pressY = mouse.y;
                     pressYaw = window.yaw; pressPitch = window.pitch;
                 }
