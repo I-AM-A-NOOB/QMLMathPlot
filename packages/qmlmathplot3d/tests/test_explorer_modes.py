@@ -26,6 +26,9 @@ class _Geometry:
     def set_mesh(self, mesh) -> None:
         self.mesh = mesh
 
+    def set_two_sided(self, two_sided: bool) -> None:
+        self.two_sided = two_sided
+
 
 def test_implicit_responds_to_zoom_but_not_rotation() -> None:
     module = _explorer_module()

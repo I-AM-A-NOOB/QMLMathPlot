@@ -13,10 +13,11 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from qmlmathplot3d import (
+    AdaptiveSurfaceBuilder,
     CurveView3D,
     adaptive_surface,
     axes_labels,
@@ -117,6 +118,7 @@ class SurfaceExplorer(QObject):
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
                  tick_geometries: dict[str, SurfaceGeometry] | None = None,
+                 async_refine: bool = False,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._geometry = geometry
@@ -146,6 +148,14 @@ class SurfaceExplorer(QObject):
         self._needs_refine = False
         self._callable_key: tuple[str, str] | None = None
         self._callable = None
+        self._ellipsoid_key: str | None = None
+        self._ellipsoid: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+        self._async_refine = bool(async_refine)
+        self._last_live_mesh = 0.0
+        self._builder: AdaptiveSurfaceBuilder | None = None
+        self._refine_timer = QTimer(self)
+        self._refine_timer.setInterval(16)
+        self._refine_timer.timeout.connect(self._refine_step)
 
     @Property(str, notify=expressionChanged)
     def expression(self) -> str:
@@ -248,7 +258,11 @@ class SurfaceExplorer(QObject):
         # A live preview from the previous interactive tick must also be refined even
         # though the final interactive tick already stored the settled scale.
         if scale_changed or self._needs_refine:
-            self._rebuild()
+            if self._async_refine and self._mode == "surface":
+                self._needs_refine = False
+                self._start_refinement()
+            else:
+                self._rebuild()
         elif self._mesh is not None:
             self._update_axes(self._mesh)
 
@@ -296,8 +310,69 @@ class SurfaceExplorer(QObject):
             self._callable = fn
         return self._callable
 
+    def _cancel_refinement(self) -> None:
+        self._refine_timer.stop()
+        self._builder = None
+
+    def _start_refinement(self) -> None:
+        """Finish the adaptive surface in bounded steps after the gesture settles."""
+        self._needs_refine = False
+        self._cancel_refinement()
+        try:
+            fn = self._callable_for_current()
+        except Exception as exc:
+            self._error = str(exc)
+            self.errorChanged.emit()
+            return
+        extents, _ = camera_axis_layout(
+            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
+        )
+        ex, ey, _ez = extents
+        self._builder = AdaptiveSurfaceBuilder(
+            fn,
+            x_range=(-ex, ex),
+            y_range=(-ey, ey),
+            pixel_tolerance=self._tolerance,
+            max_depth=self._max_depth,
+            min_depth=1,
+            view=self._camera_view(),
+        )
+        self._builder.step(time_budget_ms=4.0)
+        self._refine_timer.start()
+
+    def _refine_step(self) -> None:
+        builder = self._builder
+        if builder is None:
+            self._refine_timer.stop()
+            return
+        started = time.perf_counter()
+        builder.step(time_budget_ms=4.0)
+        if not builder.done:
+            return
+        self._refine_timer.stop()
+        self._builder = None
+        mesh = builder.mesh()
+        self._mesh = mesh
+        self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
+        self._geometry.set_mesh(mesh)
+        self._update_axes(mesh)
+        self._vertices = mesh.vertex_count
+        self._triangles = mesh.triangle_count
+        self._build_ms = (time.perf_counter() - started) * 1000.0
+        self.statsChanged.emit()
+
     def _rebuild(self, *, live: bool = False) -> None:
+        self._cancel_refinement()
         self._needs_refine = bool(live)
+        if live and self._mode in ("curve", "circle", "implicit"):
+            now = time.perf_counter()
+            # The camera animation updates at ~60 Hz; rebuilding the tube mesh every tick
+            # costs more than a frame in Python.  Keep the world-space mesh and rebuild it
+            # at ~30 Hz, updating the axis range on the skipped ticks instead.
+            if now - self._last_live_mesh < 0.055 and self._mesh is not None:
+                self._update_axes(self._mesh)
+                return
+            self._last_live_mesh = now
         try:
             if self._mode == "circle":
                 radius = float(self._expression)
@@ -316,7 +391,10 @@ class SurfaceExplorer(QObject):
         )
         ex, ey, ez = extents
         if self._mode == "implicit":
-            quadric = _ellipsoid_from_expression(self._expression)
+            if self._ellipsoid_key != self._expression:
+                self._ellipsoid = _ellipsoid_from_expression(self._expression)
+                self._ellipsoid_key = self._expression
+            quadric = self._ellipsoid
             if quadric is not None:
                 # GGB draws spheres/ellipsoids as analytic longitude/latitude quadrics,
                 # not Marching Cubes; this keeps them round under zoom.
@@ -333,7 +411,7 @@ class SurfaceExplorer(QObject):
                     max_cells=self._resolution,
                 )
                 if live:
-                    cells = tuple(min(cell, 12) for cell in cells)
+                    cells = tuple(min(cell, 8) for cell in cells)
                 mesh = implicit_surface(
                     fn,
                     bounds=((-ex, -ey, -ez), (ex, ey, ez)),
@@ -341,16 +419,22 @@ class SurfaceExplorer(QObject):
                 )
         elif self._mode == "curve":
             view = self._camera_view()
-            t_range = _auto_curve_t_range(fn, extents)
-            operations = plot_curve3d(fn, t_range, view)
+            t_range = _auto_curve_t_range(fn, extents, samples=48 if live else 512)
+            if live:
+                operations = plot_curve3d(
+                    fn, t_range, view,
+                    max_depth=7, min_sample_points=max(48.0, float(self._view_width) / 14.0),
+                )
+            else:
+                operations = plot_curve3d(fn, t_range, view)
             operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
             operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=16)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the
@@ -361,7 +445,7 @@ class SurfaceExplorer(QObject):
                     fn,
                     x_range=(-ex, ex),
                     y_range=(-ey, ey),
-                    resolution=32,
+                    resolution=24,
                 )
             else:
                 mesh = adaptive_surface(
@@ -375,6 +459,7 @@ class SurfaceExplorer(QObject):
                 )
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
+        self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
@@ -520,7 +605,8 @@ def main() -> int:
     tick_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
     explorer = SurfaceExplorer(geometry, grid_geometry=grid,
                                axis_geometries=axis_geometries,
-                               tick_geometries=tick_geometries)
+                               tick_geometries=tick_geometries,
+                               async_refine=True)
     explorer.rebuild()
 
     engine = QQmlApplicationEngine()

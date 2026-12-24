@@ -213,6 +213,7 @@ def plot_curve3d(
     view: CurveView3D,
     *,
     max_depth: int = MAX_DEFINED_BISECTIONS,
+    min_sample_points: float | None = None,
 ) -> Operations:
     """Sample a 3-D parametric curve into world-space MOVE_TO/LINE_TO/END operations."""
     t_min, t_max = float(t_range[0]), float(t_range[1])
@@ -228,7 +229,10 @@ def plot_curve3d(
         except (ValueError, TypeError, IndexError, ZeroDivisionError, OverflowError):
             return (math.nan, math.nan, math.nan)
 
-    min_points = max(MIN_SAMPLE_POINTS, float(view.width) / 6.0)
+    if min_sample_points is None:
+        min_points = max(MIN_SAMPLE_POINTS, float(view.width) / 6.0)
+    else:
+        min_points = max(8.0, float(min_sample_points))
     max_step = (t_max - t_min) / min_points
     p0 = evaluate(t_min)
     p1 = evaluate(t_max)

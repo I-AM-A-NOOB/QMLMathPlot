@@ -33,6 +33,12 @@ class SurfaceGeometry(QQuick3DGeometry):
     def mesh(self) -> SurfaceMesh | None:
         return self._mesh
 
+    def set_two_sided(self, two_sided: bool) -> None:
+        """Choose front-only or duplicated back-face geometry for subsequent uploads."""
+        two_sided = bool(two_sided)
+        if two_sided != self._two_sided:
+            self._two_sided = two_sided
+
     def _configure(self) -> None:
         if self._configured:
             return
