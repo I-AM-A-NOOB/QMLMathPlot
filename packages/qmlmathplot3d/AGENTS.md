@@ -371,8 +371,15 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   longitude rule and analytic sphere/ellipsoid meshes.  The explorer's implicit mode
   recognises an axis-aligned ellipsoid/sphere in the host-side SymPy parser and chooses
   the analytic mesh; other quadrics still fall back to Marching Cubes.
-- **Remaining GGB quadric special cases** to port when needed: partial-visibility angle
-  clipping. Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
+- **Sphere partial visibility**: `sphere_mesh(..., bounds_min=..., bounds_max=...)` ports
+  GGB `DrawQuadric3D.checkSphereVisible` + `PlotterSurface.drawSphere` windowing. The
+  explorer routes equal-radius ellipsoids to `sphere_mesh` with the visible box; a sphere
+  outside the cube's bounding sphere draws only the visible longitude arc/latitude rows,
+  and a sphere whose surface cannot meet the cube is empty. GGB draws ellipsoids in full,
+  so non-spherical ellipsoids keep the full mesh and are trimmed by `clip_mesh`.
+- **Remaining GGB quadric special cases**: none of the core analytic families; rotated
+  quadrics still fall back to Marching Cubes. Do not route a recognised sphere/ellipsoid
+  through `implicit_surface` again.
 - **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
   adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.
 

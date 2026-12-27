@@ -282,3 +282,21 @@ def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:
     with pytest.raises(KeyError):
         explorer.setTheme("no-such-theme")
     assert explorer.theme == "ggplot", "a failed lookup must keep the current theme"
+
+
+def test_panned_large_sphere_uses_the_partial_visibility_window() -> None:
+    from qmlmathplot3d import sphere_mesh
+
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("implicit")
+    explorer.setExpression("x*x + y*y + z*z - 100")
+    # Scene target (9, 0, 0) = math (9, 0, 0); the cube [~5.9, ~12.1] cuts a cap
+    # near x = 10 of the radius-10 sphere centred at the origin.
+    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 9.0, 0.0, 0.0)
+    mesh = geometry.mesh
+    assert mesh is not None and mesh.triangle_count > 0
+    full = sphere_mesh((0.0, 0.0, 0.0), 10.0, explorer._camera_view())
+    assert mesh.vertex_count < full.vertex_count // 2
+    assert all(-5.0 - 1e-6 <= p[0] <= 13.0 + 1e-6 for p in mesh.positions)

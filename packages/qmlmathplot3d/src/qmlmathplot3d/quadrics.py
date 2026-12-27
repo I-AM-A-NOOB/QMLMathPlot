@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
 # Portions derived from GeoGebra's PlotterSurface.java (calcSphereLongitudesNeeded) and
-# DrawQuadric3D.java (EUPL-1.2); modified 2026-12-27. Retain the upstream copyright and
+# DrawQuadric3D.java (EUPL-1.2); modified 2026-12-28. Retain the upstream copyright and
 # licence notices; see THIRD_PARTY_NOTICES.md and LICENSES/EUPL-1.2.txt.
 """Analytic sphere/ellipsoid meshes following GeoGebra's quadric path.
 
@@ -53,17 +53,29 @@ def _pixels_per_world(view: "CurveView3D", center: Point) -> float:
     return 1.0 / world
 
 
-def _mesh(center: Point, radii: Point, longitude: int) -> SurfaceMesh:
+def _mesh(center: Point, radii: Point, longitude: int, *,
+          theta_start: float = 0.0, theta_count: int | None = None,
+          latitude_start: int = 0, latitude_end: int | None = None) -> SurfaceMesh:
     latitude = max(4, longitude // 4)
+    if latitude_end is None:
+        latitude_end = latitude
+    latitude_start = max(0, min(latitude, int(latitude_start)))
+    latitude_end = max(latitude_start, min(latitude, int(latitude_end)))
+    if latitude_end <= latitude_start:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    theta_count = longitude if theta_count is None else max(1, min(longitude, int(theta_count)))
     cx, cy, cz = center
     rx, ry, rz = radii
     positions: list[Point] = []
     normals: list[Point] = []
-    for i in range(latitude + 1):
+    rows = latitude_end - latitude_start + 1
+    cols = theta_count + 1
+    for r in range(rows):
+        i = latitude_start + r
         phi = -0.5 * math.pi + math.pi * i / latitude
         cos_phi, sin_phi = math.cos(phi), math.sin(phi)
-        for j in range(longitude + 1):
-            theta = 2.0 * math.pi * j / longitude
+        for j in range(cols):
+            theta = theta_start + 2.0 * math.pi * j / longitude
             cos_theta, sin_theta = math.cos(theta), math.sin(theta)
             x, y, z = cos_phi * cos_theta, cos_phi * sin_theta, sin_phi
             positions.append((cx + rx * x, cy + ry * y, cz + rz * z))
@@ -71,22 +83,99 @@ def _mesh(center: Point, radii: Point, longitude: int) -> SurfaceMesh:
             inv = 1.0 / max(1e-15, math.sqrt(nx * nx + ny * ny + nz * nz))
             normals.append((nx * inv, ny * inv, nz * inv))
     indices: list[int] = []
-    row = longitude + 1
-    for i in range(latitude):
-        for j in range(longitude):
-            a = i * row + j
+    for i in range(rows - 1):
+        for j in range(theta_count):
+            a = i * cols + j
             b = a + 1
-            c = a + row
+            c = a + cols
             d = c + 1
             indices.extend((a, b, d, a, d, c))
-    bounds_min = (cx - rx, cy - ry, cz - rz)
-    bounds_max = (cx + rx, cy + ry, cz + rz)
-    return SurfaceMesh(tuple(positions), tuple(normals), tuple(indices), bounds_min, bounds_max)
+    if not positions:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    return SurfaceMesh(tuple(positions), tuple(normals), tuple(indices),
+                       (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
+
+
+def _clamp_unit(v: float) -> float:
+    return max(-1.0, min(1.0, v))
+
+
+def _sphere_visibility_window(
+    center: Point, radius: float, longitude: int,
+    bounds_min: Point, bounds_max: Point,
+) -> tuple[float, int, int, int] | None:
+    """GGB DrawQuadric3D.checkSphereVisible + PlotterSurface latitude/longitude windows.
+
+    The clipping cube lies inside the sphere of radius half its diagonal around its center.
+    When the quadric center is outside that sphere, only a longitude arc around the
+    direction to the view center can be visible; latitude rows outside the cube's z range
+    cannot be visible either.  Returning ``None`` is GGB's TOTALLY_OUTSIDE case (which
+    also covers a cube entirely inside the sphere: the surface lies outside the cube).
+    """
+    bx = 0.5 * (bounds_min[0] + bounds_max[0])
+    by = 0.5 * (bounds_min[1] + bounds_max[1])
+    bz = 0.5 * (bounds_min[2] + bounds_max[2])
+    ex = 0.5 * (bounds_max[0] - bounds_min[0])
+    ey = 0.5 * (bounds_max[1] - bounds_min[1])
+    ez = 0.5 * (bounds_max[2] - bounds_min[2])
+    frustum_radius = math.sqrt(ex * ex + ey * ey + ez * ez)
+    dx, dy, dz = bx - center[0], by - center[1], bz - center[2]
+    distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if distance > radius + frustum_radius:
+        return None
+    if distance + frustum_radius < radius:
+        return None
+
+    # Latitude rows: the z slice of the sphere that can meet the clipping cube.
+    z_min = max(center[2] - radius, bounds_min[2])
+    z_max = min(center[2] + radius, bounds_max[2])
+    if z_min > z_max:
+        return None
+    phi_min = math.asin(_clamp_unit((z_min - center[2]) / radius))
+    phi_max = math.asin(_clamp_unit((z_max - center[2]) / radius))
+    latitude = max(4, longitude // 4)
+    lat_start = int(math.floor((phi_min + 0.5 * math.pi) / math.pi * latitude)) - 2
+    lat_end = int(math.ceil((phi_max + 0.5 * math.pi) / math.pi * latitude)) + 2
+    lat_start = max(0, min(latitude, lat_start))
+    lat_end = max(lat_start, min(latitude, lat_end))
+    if lat_end <= lat_start:
+        if lat_start >= latitude:
+            lat_start = max(0, latitude - 1)
+            lat_end = latitude
+        else:
+            lat_end = min(latitude, lat_start + 1)
+
+    # Longitude arc: GGB doubles the column width until it covers the visible cone.
+    horizontal = math.hypot(dx, dy)
+    theta_start = 0.0
+    theta_count = longitude
+    if horizontal > frustum_radius + 1e-12:
+        alpha = math.asin(min(1.0, frustum_radius / horizontal))
+        beta = math.atan2(dy, dx)
+        longitude_alpha = 8
+        while longitude_alpha * math.pi < alpha * longitude and longitude_alpha < longitude:
+            longitude_alpha *= 2
+        longitude_alpha = min(longitude, longitude_alpha)
+        if longitude_alpha < longitude:
+            theta_start = beta - longitude_alpha * math.pi / longitude
+            theta_count = longitude_alpha
+    return theta_start, theta_count, lat_start, lat_end
 
 
 def sphere_mesh(center: Point, radius: float, view: "CurveView3D", *,
-                longitude: int | None = None, max_longitude: int = 512) -> SurfaceMesh:
-    """Generate a GGB-style analytic sphere mesh."""
+                longitude: int | None = None, max_longitude: int = 512,
+                bounds_min: Point | None = None,
+                bounds_max: Point | None = None) -> SurfaceMesh:
+    """Generate a GGB-style analytic sphere mesh.
+
+    Passing the clipping-cube bounds enables GGB's partial-visibility sphere path: a sphere
+    whose center lies outside the clipping cube's bounding sphere emits only the visible
+    longitude arc and latitude rows (and emits nothing when the sphere surface misses the
+    cube entirely).
+    """
     radius = float(radius)
     if radius <= 0.0:
         raise ValueError("radius must be positive")
@@ -95,7 +184,17 @@ def sphere_mesh(center: Point, radius: float, view: "CurveView3D", *,
             radius, _pixels_per_world(view, center), max_longitude=max_longitude
         )
     longitude = max(8, min(int(longitude), max_longitude))
-    return _mesh(center, (radius, radius, radius), longitude)
+    radii = (radius, radius, radius)
+    if bounds_min is not None and bounds_max is not None:
+        window = _sphere_visibility_window(center, radius, longitude,
+                                           bounds_min, bounds_max)
+        if window is None:
+            return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        theta_start, theta_count, lat_start, lat_end = window
+        return _mesh(center, radii, longitude, theta_start=theta_start,
+                     theta_count=theta_count, latitude_start=lat_start,
+                     latitude_end=lat_end)
+    return _mesh(center, radii, longitude)
 
 
 def ellipsoid_mesh(center: Point, radii: Point, view: "CurveView3D", *,

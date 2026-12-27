@@ -110,3 +110,37 @@ def test_clip_mesh_trims_analytic_quadrics_to_the_clipping_cube() -> None:
     # A mesh already inside the box is returned unchanged.
     small = ellipsoid_mesh((0.0, 0.0, 0.0), (0.5, 0.5, 0.5), view)
     assert clip_mesh(small, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)) is small
+
+
+def test_sphere_partial_visibility_emits_only_the_visible_cap() -> None:
+    from qmlmathplot3d import clip_mesh
+
+    view = _view()
+    lo, hi = (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)
+    full = sphere_mesh((9.0, 0.0, 0.0), 10.0, view, longitude=128)
+    partial = sphere_mesh((9.0, 0.0, 0.0), 10.0, view, longitude=128,
+                          bounds_min=lo, bounds_max=hi)
+    assert partial.vertex_count > 0
+    assert partial.vertex_count < full.vertex_count // 4
+    clipped = clip_mesh(partial, lo, hi)
+    assert clipped.triangle_count > 0
+    assert all(-1.0 - 1e-9 <= v <= 1.0 + 1e-9
+               for p in clipped.positions for v in p)
+
+
+def test_sphere_visibility_rejects_outside_and_enclosing_boxes() -> None:
+    view = _view()
+    lo, hi = (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)
+    outside = sphere_mesh((100.0, 0.0, 0.0), 1.0, view,
+                          bounds_min=lo, bounds_max=hi)
+    assert outside.vertex_count == 0
+    # A cube wholly inside a large sphere cannot meet the sphere surface.
+    enclosing = sphere_mesh((0.0, 0.0, 0.0), 10.0, view,
+                            bounds_min=lo, bounds_max=hi)
+    assert enclosing.vertex_count == 0
+    # A sphere wholly inside the clipping cube keeps the full mesh.
+    full = sphere_mesh((0.0, 0.0, 0.0), 0.5, view, longitude=64)
+    inside = sphere_mesh((0.0, 0.0, 0.0), 0.5, view, longitude=64,
+                         bounds_min=(-2.0, -2.0, -2.0), bounds_max=(2.0, 2.0, 2.0))
+    assert inside.vertex_count == full.vertex_count
+    assert inside.triangle_count == full.triangle_count

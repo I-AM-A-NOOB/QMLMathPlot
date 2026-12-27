@@ -40,6 +40,7 @@ from qmlmathplot3d import (
     paraboloid_mesh,
     plot_curve3d,
     regular_surface,
+    sphere_mesh,
     themes,
     tube_mesh,
 )
@@ -555,7 +556,14 @@ class SurfaceExplorer(QObject):
                 longitude = 32 if live else None
                 if kind == "ellipsoid":
                     _, center, radii = quadric
-                    mesh = ellipsoid_mesh(center, radii, view, longitude=longitude)
+                    if (max(radii) - min(radii)
+                            <= 1e-9 * max(1.0, max(radii))):
+                        mesh = sphere_mesh(
+                            center, radii[0], view, longitude=longitude,
+                            bounds_min=bounds_min, bounds_max=bounds_max,
+                        )
+                    else:
+                        mesh = ellipsoid_mesh(center, radii, view, longitude=longitude)
                 elif kind == "hyperboloid_one":
                     _, center, radii, axis = quadric
                     mesh = hyperboloid_mesh(center, radii, view, axis=axis, sheets=1,
