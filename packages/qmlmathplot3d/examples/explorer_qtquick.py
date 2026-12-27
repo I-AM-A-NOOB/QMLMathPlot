@@ -39,7 +39,8 @@ from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 def _auto_curve_t_range(fn, extents: tuple[float, float, float],
                          fallback: tuple[float, float] = (-2.0 * math.pi, 2.0 * math.pi),
-                         samples: int = 512) -> tuple[float, float]:
+                         samples: int = 512,
+                         center: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> tuple[float, float]:
     """Choose a parameter window for the demo's curve from the visible clipping box.
 
     GeoGebra takes the clipping-cube range for ``GeoFunction`` curves; a parametric
@@ -48,6 +49,7 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
     visible x/y/z range; bounded/periodic curves keep the full fallback interval.
     """
     ex, ey, ez = extents
+    cx, cy, cz = center
     scale = max(ex, ey, ez, 1.0)
     limit = max(2.0 * math.pi, 32.0 * scale)
 
@@ -60,7 +62,8 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
         return v if all(math.isfinite(c) for c in v) else None
 
     def inside(p, margin: float = 1.05) -> bool:
-        return p is not None and abs(p[0]) <= ex * margin and abs(p[1]) <= ey * margin and abs(p[2]) <= ez * margin
+        return (p is not None and abs(p[0] - cx) <= ex * margin
+                and abs(p[1] - cy) <= ey * margin and abs(p[2] - cz) <= ez * margin)
 
     p0 = point(0.0)
     p_hi, p_lo = point(limit), point(-limit)
@@ -132,6 +135,7 @@ class SurfaceExplorer(QObject):
         self._yaw = 28.0
         self._pitch = 24.0
         self._view_distance = 9.0
+        self._target: tuple[float, float, float] = (0.0, 0.0, 0.0)
         self._view_width = 900.0
         self._view_height = 700.0
         self._mesh = None
@@ -229,21 +233,33 @@ class SurfaceExplorer(QObject):
     @Slot(float, float, float, float, float, bool)
     def setCamera(self, yaw: float, pitch: float, distance: float,
                   width: float, height: float, interactive: bool = False) -> None:
-        """Update the sampling camera.
+        """Update the sampling camera without changing the pan target."""
+        tx, ty, tz = (self._target[0], -self._target[2], self._target[1])
+        self._set_camera(yaw, pitch, distance, width, height, interactive, tx, ty, tz)
 
-        ``interactive`` refreshes the visible axis range/ticks immediately while a drag or
-        wheel is in progress but defers the expensive mesh rebuild; call with
-        ``interactive=False`` when the gesture stops to refine the surface/curve.
-        """
+    @Slot(float, float, float, float, float, bool, float, float, float)
+    def setView(self, yaw: float, pitch: float, distance: float,
+                width: float, height: float, interactive: bool,
+                target_x: float, target_y: float, target_z: float) -> None:
+        """Update camera plus scene-space pan target (QtQuick3D Y-up coordinates)."""
+        self._set_camera(yaw, pitch, distance, width, height, interactive,
+                         target_x, target_y, target_z)
+
+    def _set_camera(self, yaw: float, pitch: float, distance: float,
+                    width: float, height: float, interactive: bool,
+                    target_x: float, target_y: float, target_z: float) -> None:
         yaw, pitch = float(yaw), float(pitch)
-        distance = max(0.1, float(distance))
+        distance = max(1e-9, float(distance))
         width = max(1.0, float(width))
         height = max(1.0, float(height))
-        old_scale = (self._view_distance, self._view_width, self._view_height)
-        scale_changed = (distance, width, height) != old_scale
+        # scene (X,Y,Z) -> math (x,z,-y) = (X, -Z, Y)
+        target = (float(target_x), -float(target_z), float(target_y))
+        old_scale = (self._view_distance, self._view_width, self._view_height, self._target)
+        scale_changed = (distance, width, height, target) != old_scale
         self._yaw, self._pitch = yaw, pitch
         self._view_distance = distance
         self._view_width, self._view_height = width, height
+        self._target = target
         if interactive:
             # GGB updateForView(): translate/zoom rebuilds, rotation does not.  Surface
             # zoom gets a cheap fixed-grid preview; implicit uses a capped MC grid; the
@@ -328,10 +344,11 @@ class SurfaceExplorer(QObject):
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
         ex, ey, _ez = extents
+        tx, ty, _tz = self._target
         self._builder = AdaptiveSurfaceBuilder(
             fn,
-            x_range=(-ex, ex),
-            y_range=(-ey, ey),
+            x_range=(tx - ex, tx + ex),
+            y_range=(ty - ey, ty + ey),
             pixel_tolerance=self._tolerance,
             max_depth=self._max_depth,
             min_depth=1,
@@ -390,6 +407,9 @@ class SurfaceExplorer(QObject):
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
         ex, ey, ez = extents
+        tx, ty, tz = self._target
+        bounds_min = (tx - ex, ty - ey, tz - ez)
+        bounds_max = (tx + ex, ty + ey, tz + ez)
         if self._mode == "implicit":
             if self._ellipsoid_key != self._expression:
                 self._ellipsoid = _ellipsoid_from_expression(self._expression)
@@ -414,12 +434,12 @@ class SurfaceExplorer(QObject):
                     cells = tuple(min(cell, 8) for cell in cells)
                 mesh = implicit_surface(
                     fn,
-                    bounds=((-ex, -ey, -ez), (ex, ey, ez)),
+                    bounds=(bounds_min, bounds_max),
                     resolution=cells,
                 )
         elif self._mode == "curve":
             view = self._camera_view()
-            t_range = _auto_curve_t_range(fn, extents)
+            t_range = _auto_curve_t_range(fn, extents, center=(tx, ty, tz))
             if live:
                 operations = plot_curve3d(
                     fn, t_range, view,
@@ -427,13 +447,13 @@ class SurfaceExplorer(QObject):
                 )
             else:
                 operations = plot_curve3d(fn, t_range, view)
-            operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
+            operations = clip_operations(operations, bounds_min, bounds_max)
             mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
-            operations = clip_operations(operations, (-ex, -ey, -ez), (ex, ey, ez))
+            operations = clip_operations(operations, bounds_min, bounds_max)
             mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
@@ -443,15 +463,15 @@ class SurfaceExplorer(QObject):
             if live:
                 mesh = regular_surface(
                     fn,
-                    x_range=(-ex, ex),
-                    y_range=(-ey, ey),
+                    x_range=(tx - ex, tx + ex),
+                    y_range=(ty - ey, ty + ey),
                     resolution=24,
                 )
             else:
                 mesh = adaptive_surface(
                     fn,
-                    x_range=(-ex, ex),
-                    y_range=(-ey, ey),
+                    x_range=(tx - ex, tx + ex),
+                    y_range=(ty - ey, ty + ey),
                     pixel_tolerance=self._tolerance,
                     max_depth=self._max_depth,
                     min_depth=1,
@@ -475,7 +495,9 @@ class SurfaceExplorer(QObject):
         y = d * math.sin(pitch)
         z = d * math.cos(pitch) * math.cos(yaw)
         # Explorer scene coordinates are (X,Y,Z) = math (x,z,-y).
-        return CurveView3D(eye=(x, -z, y), target=(0.0, 0.0, 0.0), fov_deg=45.0,
+        tx, ty, tz = self._target
+        return CurveView3D(eye=(tx + x, ty - z, tz + y), target=(tx, ty, tz),
+                           fov_deg=45.0,
                            width=int(self._view_width), height=int(self._view_height))
 
     def _update_axes(self, mesh) -> None:
@@ -485,20 +507,31 @@ class SurfaceExplorer(QObject):
         extents, step = camera_axis_layout(
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
-        layout = (extents, step)
+        tx, ty, tz = self._target
+        world_per_pixel = (2.0 * self._view_distance
+                           * math.tan(math.radians(45.0) * 0.5)
+                           / max(1.0, self._view_height))
+        axis_radius = world_per_pixel * 1.25
+        tick_radius = world_per_pixel * 1.75
+        tick_length = world_per_pixel * 10.0
+        grid_radius = world_per_pixel * 0.45
+        center = (tx, ty, tz)
+        layout = (extents, step, center, axis_radius, tick_radius, tick_length, grid_radius)
         if layout != self._layout:
             self._layout = layout
             self._extent = max(extents)
             self._step = step
             if self._grid_geometry is not None:
-                self._grid_geometry.set_mesh(grid_mesh(extents, step=step))
-            axes = axes_meshes(extents)
-            ticks = axis_ticks_meshes(extents, step=step)
+                self._grid_geometry.set_mesh(
+                    grid_mesh(extents, step=step, radius=grid_radius, center=center))
+            axes = axes_meshes(extents, axis_radius=axis_radius, center=center)
+            ticks = axis_ticks_meshes(extents, step=step, tick_radius=tick_radius,
+                                      tick_length=tick_length, center=center)
             for name, geometry in self._axis_geometries.items():
                 geometry.set_mesh(axes[name])
             for name, geometry in self._tick_geometries.items():
                 geometry.set_mesh(ticks[name])
-            self._labels = axes_labels(extents, step=step)
+            self._labels = axes_labels(extents, step=step, center=center)
             self.rangeChanged.emit()
             self.labelsChanged.emit()
 

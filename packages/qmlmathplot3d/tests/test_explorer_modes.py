@@ -178,3 +178,34 @@ def test_implicit_sphere_rebuilds_smoothly_on_zoom() -> None:
     near = geometry.mesh
     assert far is not None and near is not None
     assert near.vertex_count > far.vertex_count
+
+
+def test_infinite_zoom_is_not_clamped_and_survives_extremes() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("surface")
+    for distance in (0.001, 1e-5, 1e4):
+        explorer.setView(28.0, 24.0, distance, 900.0, 700.0, False, 0.0, 0.0, 0.0)
+        assert explorer._view_distance == pytest.approx(distance)
+        assert explorer.error == ""
+        assert geometry.mesh is not None
+        assert geometry.mesh.triangle_count > 0
+
+
+def test_pan_target_moves_sampling_and_axes_center() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("surface")
+    # QtQuick3D scene target (1, 2, 3) -> math target (1, -3, 2)
+    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 1.0, 2.0, 3.0)
+    assert explorer._target == pytest.approx((1.0, -3.0, 2.0))
+    mesh = geometry.mesh
+    assert mesh is not None
+    cx = 0.5 * (mesh.bounds_min[0] + mesh.bounds_max[0])
+    cy = 0.5 * (mesh.bounds_min[1] + mesh.bounds_max[1])
+    assert cx == pytest.approx(1.0, abs=0.05)
+    assert cy == pytest.approx(-3.0, abs=0.05)
+    layout_center = explorer._layout[2]
+    assert layout_center == pytest.approx((1.0, -3.0, 2.0))

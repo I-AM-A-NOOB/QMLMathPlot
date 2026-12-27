@@ -357,3 +357,15 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   clipping.  Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
 - **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
   adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.
+
+## Explorer controls and unbounded zoom
+
+- Left drag orbits; Shift+left or right drag pans (content follows the mouse); wheel and
+  `+`/`-` zoom; arrow keys pan the view; Home/R reset.
+- Zoom has no GGB-style 2.5..30 clamp. Extreme zooms intentionally leave the adaptive
+  surface undersampled; `clipNear/clipFar` and axis/tick tube radii scale with distance.
+- The pan target is stored in QtQuick3D scene coordinates on the QML side and converted
+  to math z-up coordinates as `(x, y, z) = (X, -Z, Y)` in `SurfaceExplorer.setView`.
+- Axis/grid/labels and surface sampling ranges follow the pan target; the analytic
+  ellipsoid stays world-fixed (only its camera target moves).
+

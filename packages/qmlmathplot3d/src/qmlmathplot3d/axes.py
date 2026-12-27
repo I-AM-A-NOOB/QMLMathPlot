@@ -163,21 +163,18 @@ def nice_range(bounds_min: Point, bounds_max: Point) -> tuple[float, float]:
     return float(extent), float(step)
 
 
-def _tick_bands(axis: str, extent: float, step: float,
-                length: float) -> list[tuple[Point, Point]]:
-    """Short segments along the axis itself, centred on each tick value.
-
-    Perpendicular tick bars lay in the z=0 grid plane and coincided with grid lines (and
-    each other at the origin), causing coplanar z-fighting.  Colour bands on the axis avoid
-    that entirely: the larger-radius tick tube replaces the axis surface locally.
-    """
-    count = int(math.floor(extent / step + 1e-9))
+def _tick_bands(axis: str, extent: float, step: float, length: float,
+                center: float = 0.0) -> list[tuple[Point, Point]]:
+    """Short segments along the axis itself, centred on each visible tick value."""
+    lo_bound, hi_bound = center - extent, center + extent
+    k0 = int(math.ceil(lo_bound / step - 1e-9))
+    k1 = int(math.floor(hi_bound / step + 1e-9))
     segments: list[tuple[Point, Point]] = []
     half = length * 0.5
-    for k in range(-count, count + 1):
+    for k in range(k0, k1 + 1):
         value = k * step
-        lo = max(-extent, value - half)
-        hi = min(extent, value + half)
+        lo = max(lo_bound, value - half)
+        hi = min(hi_bound, value + half)
         if hi <= lo:
             continue
         if axis == "x":
@@ -190,64 +187,73 @@ def _tick_bands(axis: str, extent: float, step: float,
 
 
 def axes_meshes(extent: float | tuple[float, float, float] = 3.0, *,
-                axis_radius: float = 0.012) -> dict[str, SurfaceMesh]:
-    """Return one mesh per coordinate axis (main line only; see axis_ticks_meshes)."""
+                axis_radius: float = 0.012,
+                center: Point = (0.0, 0.0, 0.0)) -> dict[str, SurfaceMesh]:
+    """Return one mesh per coordinate axis, covering the visible range around ``center``."""
     ex, ey, ez = _extents3(extent)
     if axis_radius <= 0.0:
         raise ValueError("axis_radius must be positive")
+    cx, cy, cz = (float(v) for v in center)
     return {
-        "x": bar_mesh([((-ex, 0.0, 0.0), (ex, 0.0, 0.0))], axis_radius),
-        "y": bar_mesh([((0.0, -ey, 0.0), (0.0, ey, 0.0))], axis_radius),
-        "z": bar_mesh([((0.0, 0.0, -ez), (0.0, 0.0, ez))], axis_radius),
+        "x": bar_mesh([((cx - ex, 0.0, 0.0), (cx + ex, 0.0, 0.0))], axis_radius),
+        "y": bar_mesh([((0.0, cy - ey, 0.0), (0.0, cy + ey, 0.0))], axis_radius),
+        "z": bar_mesh([((0.0, 0.0, cz - ez), (0.0, 0.0, cz + ez))], axis_radius),
     }
 
 
 def axis_ticks_meshes(extent: float | tuple[float, float, float] = 3.0, *,
                       step: float = 1.0,
                       tick_radius: float = 0.017,
-                      tick_length: float = 0.12) -> dict[str, SurfaceMesh]:
+                      tick_length: float = 0.12,
+                      center: Point = (0.0, 0.0, 0.0)) -> dict[str, SurfaceMesh]:
     """Light-coloured tick bands along each axis (no perpendicular tick bars)."""
     ex, ey, ez = _extents3(extent)
     if step <= 0.0:
         raise ValueError("step must be positive")
     if tick_radius <= 0.0 or tick_length <= 0.0:
         raise ValueError("tick_radius and tick_length must be positive")
+    cx, cy, cz = (float(v) for v in center)
     return {
-        "x": bar_mesh(_tick_bands("x", ex, step, tick_length), tick_radius),
-        "y": bar_mesh(_tick_bands("y", ey, step, tick_length), tick_radius),
-        "z": bar_mesh(_tick_bands("z", ez, step, tick_length), tick_radius),
+        "x": bar_mesh(_tick_bands("x", ex, step, tick_length, cx), tick_radius),
+        "y": bar_mesh(_tick_bands("y", ey, step, tick_length, cy), tick_radius),
+        "z": bar_mesh(_tick_bands("z", ez, step, tick_length, cz), tick_radius),
     }
 
 
 def grid_mesh(extent: float | tuple[float, float, float] = 3.0, *, step: float = 1.0,
-              radius: float = 0.004) -> SurfaceMesh:
-    """Return the z=0 grid lines (the two axes are omitted)."""
+              radius: float = 0.004,
+              center: Point = (0.0, 0.0, 0.0)) -> SurfaceMesh:
+    """Return the z=0 grid lines over the visible x/y range around ``center``."""
     ex, ey, _ = _extents3(extent)
     if step <= 0.0:
         raise ValueError("step must be positive")
+    cx, cy, _cz = (float(v) for v in center)
+    x0, x1 = cx - ex, cx + ex
+    y0, y1 = cy - ey, cy + ey
     segments: list[tuple[Point, Point]] = []
-    nx = int(math.floor(ex / step + 1e-9))
-    ny = int(math.floor(ey / step + 1e-9))
-    for k in range(-nx, nx + 1):
+    kx0 = int(math.ceil(x0 / step - 1e-9))
+    kx1 = int(math.floor(x1 / step + 1e-9))
+    for k in range(kx0, kx1 + 1):
         if k == 0:
             continue
-        segments.append(((k * step, -ey, 0.0), (k * step, ey, 0.0)))
-    for k in range(-ny, ny + 1):
+        segments.append(((k * step, y0, 0.0), (k * step, y1, 0.0)))
+    ky0 = int(math.ceil(y0 / step - 1e-9))
+    ky1 = int(math.floor(y1 / step + 1e-9))
+    for k in range(ky0, ky1 + 1):
         if k == 0:
             continue
-        segments.append(((-ex, k * step, 0.0), (ex, k * step, 0.0)))
+        segments.append(((x0, k * step, 0.0), (x1, k * step, 0.0)))
     return bar_mesh(segments, radius)
 
 
 def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
-                step: float | None = None) -> list[dict[str, object]]:
-    """Axis names and tick labels, in math and QtQuick3D scene coordinates.
-
-    With ``step`` set, every multiple of ``step`` within each axis extent gets a label
-    (origin labelled once); without it the old endpoint-only labels are kept.
-    """
+                step: float | None = None,
+                center: Point = (0.0, 0.0, 0.0)) -> list[dict[str, object]]:
+    """Axis names and visible tick labels, in math and QtQuick3D scene coordinates."""
     ex, ey, ez = _extents3(extent)
+    cx, cy, cz = (float(v) for v in center)
     extents = {"x": ex, "y": ey, "z": ez}
+    centers = {"x": cx, "y": cy, "z": cz}
     labels: list[dict[str, object]] = []
 
     def add(x: float, y: float, z: float, text: str, color: str) -> None:
@@ -268,19 +274,21 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
                             ("z", (0.0, 0.0, 1.0))):
         color = _AXIS_COLORS[axis]
         e = extents[axis]
+        c = centers[axis]
         offset = max(0.15, e * 0.12)
-        add(x * (e + offset), y * (e + offset), z * (e + offset),
+        add(x * (c + e + offset), y * (c + e + offset), z * (c + e + offset),
             axis.upper(), color)
         if step is None:
-            add(x * -e, y * -e, z * -e, f"{-e:g}", "#c8ccd2")
-            add(x * e, y * e, z * e, f"{e:g}", "#c8ccd2")
+            add(x * (c - e), y * (c - e), z * (c - e), f"{c - e:g}", "#c8ccd2")
+            add(x * (c + e), y * (c + e), z * (c + e), f"{c + e:g}", "#c8ccd2")
         else:
-            count = int(math.floor(e / step + 1e-9))
-            for k in range(-count, count + 1):
+            k0 = int(math.ceil((c - e) / step - 1e-9))
+            k1 = int(math.floor((c + e) / step + 1e-9))
+            for k in range(k0, k1 + 1):
                 if k == 0:
                     continue
                 px, py, pz = axis_point(axis, k * step)
                 add(px, py, pz, f"{k * step:g}", "#c8ccd2")
-    # one origin label
+    # one origin label (the QML overlay hides it when it projects off screen)
     add(0.0, 0.0, 0.0, "0", "#c8ccd2")
     return labels
