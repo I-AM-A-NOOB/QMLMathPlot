@@ -6,10 +6,12 @@
 # LICENSES/EUPL-1.2.txt.
 """Adaptive 3-D parametric curves, informed by GeoGebra's CurvePlotter.
 
-The sampler uses the same screen-space criteria as GGB's CurveSegmentPlotter: at least
-``max(80, width / 6)`` parameter divisions, an 8-pixel chord limit, a 5-degree angle limit
-and a 16-level bisection budget.  It is a focused 3-D version: the output is world-space
-MOVE_TO / LINE_TO / END operations, and the renderer builds a camera-width-aware tube mesh.
+The sampler follows GGB's CurveSegmentPlotter: at least ``max(80, width / 6)`` parameter
+divisions, a 10-pixel chord limit, a 10-degree angle limit (45 degrees off screen), a
+16-level bisection budget, problem-interval bisection for undefined endpoints and an
+``isContinuous`` check before a max-depth jump becomes a MOVE_TO.  The output is
+world-space MOVE_TO / LINE_TO / END operations, and the renderer builds a camera-width
+aware tube mesh.
 """
 from __future__ import annotations
 
@@ -35,10 +37,14 @@ __all__ = [
 Point = tuple[float, float, float]
 Operations = list[tuple[object, ...]]
 
-MAX_PIXEL_DISTANCE = 8.0
-MAX_ANGLE = math.radians(5.0)
+MAX_PIXEL_DISTANCE = 10.0  # GGB CurveSegmentPlotter.MAX_PIXEL_DISTANCE
+MAX_ANGLE = math.radians(10.0)  # GGB CurveSegmentInfo.MAX_ANGLE
+MAX_ANGLE_OFF_SCREEN = math.radians(45.0)
+MAX_BEND = math.tan(MAX_ANGLE)
+MAX_BEND_OFF_SCREEN = math.tan(MAX_ANGLE_OFF_SCREEN)
 MAX_DEFINED_BISECTIONS = 16
 MAX_PROBLEM_BISECTIONS = 8
+MAX_CONTINUITY_BISECTIONS = 8
 MIN_SAMPLE_POINTS = 80.0
 
 
@@ -129,6 +135,25 @@ class CurveView3D:
         x, y, _depth = projected
         return 0.0 <= x <= self.width and 0.0 <= y <= self.height
 
+    def is_segment_off_view(self, p0: Point, p1: Point) -> bool:
+        """GGB isSegmentOffView: both endpoints beyond the same view edge."""
+        a, b = self.project(p0), self.project(p1)
+        tolerance = 5.0  # EuclidianStatic.CLIP_DISTANCE
+
+        if a is None and b is None:
+            return True
+        if a is None or b is None:
+            # One endpoint is behind the near plane.  If the other is well outside the
+            # viewport the segment cannot re-enter it; a huge projection from a point
+            # almost on the camera plane (e.g. 1/t near its pole) is not a drawn piece.
+            other = b if a is None else a
+            return other is not None and not (-tolerance <= other[0] <= self.width + tolerance
+                                              and -tolerance <= other[1] <= self.height + tolerance)
+        return ((a[0] < -tolerance and b[0] < -tolerance)
+                or (a[0] > self.width + tolerance and b[0] > self.width + tolerance)
+                or (a[1] < -tolerance and b[1] < -tolerance)
+                or (a[1] > self.height + tolerance and b[1] > self.height + tolerance))
+
     def on_screen_diff(self, p0: Point, p1: Point) -> tuple[float, float]:
         a, b = self.project(p0), self.project(p1)
         if a is None or b is None:
@@ -156,57 +181,277 @@ def _angle_between(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def _screen_diff(view: CurveView3D, a: Point, b: Point) -> tuple[float, float]:
+    """On-screen difference in pixels; safe for points outside the viewport."""
     pa, pb = view.project(a), view.project(b)
-    if pa is None or pb is None:
-        return (0.0, 0.0)
-    return (pb[0] - pa[0], pb[1] - pa[1])
+    if pa is not None and pb is not None:
+        return (pb[0] - pa[0], pb[1] - pa[1])
+    # CurveSegmentPlotter's 3-D view maps world deltas through the axis scales; for a
+    # perspective camera use the local pixels-per-world scale so off-screen segments still
+    # have a usable sweep direction for the angle test.
+    forward, right, up = view._basis
+    mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+    depth = _dot(_sub(mid, view.eye), forward)
+    focal = view.height / (2.0 * math.tan(math.radians(view.fov_deg) * 0.5))
+    scale = focal / depth if depth > view.near else 1.0 / view.world_per_pixel(mid)
+    delta = _sub(b, a)
+    return (_dot(delta, right) * scale, -_dot(delta, up) * scale)
 
 
-def _refine(
+def _is_angle_ok(prev: tuple[float, float], cur: tuple[float, float],
+                 bend: float) -> bool:
+    """GeoGebra CurveSegmentInfo.isAngleOK (tan of the angle between segments)."""
+    if not all(math.isfinite(v) for v in (*prev, *cur)):
+        return True
+    # Zero-length differences are degenerate rather than a 90-degree turn; GGB relies on
+    # its zero-difference budget to stop bisecting these, recursion just accepts them.
+    if abs(prev[0]) <= 1e-9 and abs(prev[1]) <= 1e-9:
+        return True
+    if abs(cur[0]) <= 1e-9 and abs(cur[1]) <= 1e-9:
+        return True
+    inner = prev[0] * cur[0] + prev[1] * cur[1]
+    if inner <= 0.0:
+        return False
+    det = abs(prev[0] * cur[1] - prev[1] * cur[0])
+    return det < bend * inner
+
+
+def _is_distance_ok(diff: tuple[float, float]) -> bool:
+    return abs(diff[0]) <= MAX_PIXEL_DISTANCE and abs(diff[1]) <= MAX_PIXEL_DISTANCE
+
+
+def _is_continuous(
     evaluate: Callable[[float], Point],
-    view: CurveView3D,
     t0: float,
     p0: Point,
     t1: float,
     p1: Point,
-    depth: int,
+    max_iterations: int = MAX_CONTINUITY_BISECTIONS,
+) -> bool:
+    """GeoGebra CurveSegmentPlotter.isContinuous.
+
+    Bisect the interval, always following the half with the larger endpoint-to-midpoint
+    distance.  A real discontinuity keeps that distance near the original jump; a smooth
+    (if steep) curve shrinks it by at least 10% within ``max_iterations``.
+    """
+    if not (_is_finite_point(p0) and _is_finite_point(p1)):
+        return False
+    if abs(t1 - t0) <= 1e-15:
+        return True
+    initial = max(abs(p0[i] - p1[i]) for i in range(3))
+    eps = initial * 0.9
+    dist = math.inf
+    t_min, t_max = t0, t1
+    left, right = p0, p1
+    iterations = 0
+    while iterations < max_iterations and dist > eps:
+        iterations += 1
+        mid = (t_min + t_max) * 0.5
+        pm = evaluate(mid)
+        if not _is_finite_point(pm):
+            return False
+        dist_left = max(abs(left[i] - pm[i]) for i in range(3))
+        dist_right = max(abs(right[i] - pm[i]) for i in range(3))
+        if dist_left > dist_right:
+            dist = dist_left
+            t_max = mid
+            right = pm
+        else:
+            dist = dist_right
+            t_min = mid
+            left = pm
+        if abs(t_min - t_max) <= 1e-15:
+            return True
+    return dist <= eps
+
+
+class _PathOperations:
+    """Build world-space path operations with GeoGebra's deferred moveTo semantics."""
+
+    def __init__(self) -> None:
+        self.operations: Operations = []
+        self.active = False
+        self.last: Point | None = None
+        self.pending: Point | None = None
+        self.prev_diff: tuple[float, float] = (0.0, 0.0)
+
+    def skip_to(self, point: Point) -> None:
+        self.pending = point
+
+    def line_to(self, point: Point) -> None:
+        if self.pending is not None:
+            if self.active:
+                self.operations.append(("END",))
+            p = self.pending
+            self.operations.append(("MOVE_TO", p[0], p[1], p[2]))
+            self.active = True
+            self.last = p
+            self.pending = None
+        elif not self.active:
+            self.operations.append(("MOVE_TO", point[0], point[1], point[2]))
+            self.active = True
+            self.last = point
+            return
+        if self.last is None or _norm(_sub(point, self.last)) > 1e-12:
+            self.operations.append(("LINE_TO", point[0], point[1], point[2]))
+            self.last = point
+
+    def end_path(self) -> None:
+        if self.active:
+            self.operations.append(("END",))
+        self.active = False
+        self.last = None
+        self.pending = None
+
+
+def _sample_defined_interval(
+    evaluate: Callable[[float], Point],
+    view: CurveView3D,
+    t_min: float,
+    p_min: Point,
+    t_max: float,
+    p_max: Point,
     max_depth: int,
     max_step: float,
-    out: list[Point | None],
+    state: _PathOperations,
 ) -> None:
-    if not (_is_finite_point(p0) and _is_finite_point(p1)):
-        out.append(None)
+    """Run the GGB bisection algorithm on an interval with defined endpoints."""
+    if not (_is_finite_point(p_min) and _is_finite_point(p_max)):
+        _sample_problem_interval(
+            evaluate, view, t_min, p_min, t_max, p_max, 1, max_depth, max_step, state
+        )
         return
-    if depth < max_depth and (t1 - t0) > max_step:
-        split = True
-    else:
-        split = False
-    mid = (t0 + t1) * 0.5
-    pm = evaluate(mid)
-    pm_valid = _is_finite_point(pm)
-    if not pm_valid:
-        # An undefined midpoint is a path break; do not bridge it with a chord.
-        out.append(None)
-        if _is_finite_point(p1):
-            out.append(p1)
+    if state.active and state.last is not None and _norm(_sub(state.last, p_min)) > 1e-9:
+        state.end_path()
+    tiny_step = max((t_max - t_min) / 65536.0, 1e-12)
+    p_next = evaluate(t_min + tiny_step)
+    if _is_finite_point(p_next):
+        state.prev_diff = _screen_diff(view, p_min, p_next)
+
+    def recurse(t0: float, p0: Point, t1: float, p1: Point, depth: int) -> None:
+        if _is_finite_point(p0) and _is_finite_point(p1):
+            diff = _screen_diff(view, p0, p1)
+            off_screen = view.is_segment_off_view(p0, p1)
+            distance_ok = off_screen or _is_distance_ok(diff)
+            bend = MAX_BEND_OFF_SCREEN if off_screen else MAX_BEND
+            angle_ok = _is_angle_ok(state.prev_diff, diff, bend)
+            step_big = (t1 - t0) > max_step
+            if depth < max_depth and (step_big or not distance_ok or not angle_ok):
+                mid = (t0 + t1) * 0.5
+                pm = evaluate(mid)
+                if not _is_finite_point(pm):
+                    # GGB abandons the bisector and re-plots the remainder as problem
+                    # intervals; splitting at the undefined point is the same split.
+                    _sample_problem_interval(
+                        evaluate, view, t0, p0, mid, pm, 1, max_depth, max_step, state
+                    )
+                    state.end_path()
+                    _sample_problem_interval(
+                        evaluate, view, mid, pm, t1, p1, 1, max_depth, max_step, state
+                    )
+                    return
+                recurse(t0, p0, mid, pm, depth + 1)
+                recurse(mid, pm, t1, p1, depth + 1)
+                return
+            state.prev_diff = diff
+            line = True
+            if off_screen:
+                line = False
+            elif not distance_ok or not angle_ok:
+                line = _is_continuous(evaluate, t0, p0, t1, p1)
+            if line:
+                state.line_to(p1)
+            else:
+                state.skip_to(p1)
+            return
+        # One endpoint became undefined (should only happen through problem recursion).
+        _sample_problem_interval(
+            evaluate, view, t0, p0, t1, p1, 0, max_depth, max_step, state
+        )
+
+    recurse(t_min, p_min, t_max, p_max, 0)
+
+
+def _shrink_to_defined(
+    evaluate: Callable[[float], Point],
+    t_min: float,
+    p_min: Point,
+    t_max: float,
+    p_max: Point,
+) -> tuple[float, Point, float, Point]:
+    """Approximate GGB getDefinedInterval when only one endpoint is defined."""
+    min_defined = _is_finite_point(p_min)
+    max_defined = _is_finite_point(p_max)
+    if min_defined and max_defined:
+        return t_min, p_min, t_max, p_max
+    if not min_defined and not max_defined:
+        return t_min, p_min, t_max, p_max
+    lo, plo = t_min, p_min
+    hi, phi = t_max, p_max
+    for _ in range(MAX_CONTINUITY_BISECTIONS):
+        mid = (lo + hi) * 0.5
+        pm = evaluate(mid)
+        if not _is_finite_point(pm):
+            hi, phi = mid, pm
+        elif min_defined:
+            lo, plo = mid, pm
+        else:
+            hi, phi = mid, pm
+    if min_defined and _is_finite_point(plo):
+        return t_min, p_min, lo, plo
+    if _is_finite_point(phi):
+        return hi, phi, t_max, p_max
+    return t_min, p_min, t_max, p_max
+
+
+def _sample_problem_interval(
+    evaluate: Callable[[float], Point],
+    view: CurveView3D,
+    t_min: float,
+    p_min: Point,
+    t_max: float,
+    p_max: Point,
+    interval_depth: int,
+    max_depth: int,
+    max_step: float,
+    state: _PathOperations,
+) -> None:
+    """GGB CurveSegmentPlotter.plotProblemInterval / getDefinedInterval.
+
+    Intervals with both endpoints defined re-enter the normal bisector; intervals with an
+    undefined border bisect down to the domain boundary and then plot only the defined
+    sub-interval (``_shrink_to_defined``), matching getDefinedInterval without symbolic
+    domain knowledge.
+    """
+    if t_max - t_min <= 1e-15:
         return
-    if not split:
-        p0s, p1s = view.project(p0), view.project(p1)
-        pms = view.project(pm)
-        if p0s is not None and p1s is not None:
-            chord = (p1s[0] - p0s[0], p1s[1] - p0s[1])
-            if math.hypot(*chord) > MAX_PIXEL_DISTANCE:
-                split = True
-            elif pms is not None:
-                a = (pms[0] - p0s[0], pms[1] - p0s[1])
-                b = (p1s[0] - pms[0], p1s[1] - pms[1])
-                if _angle_between(a, b) > MAX_ANGLE:
-                    split = True
-    if split and depth < max_depth:
-        _refine(evaluate, view, t0, p0, mid, pm, depth + 1, max_depth, max_step, out)
-        _refine(evaluate, view, mid, pm, t1, p1, depth + 1, max_depth, max_step, out)
-    else:
-        out.append(p1)
+    min_defined = _is_finite_point(p_min)
+    max_defined = _is_finite_point(p_max)
+    if min_defined and max_defined:
+        _sample_defined_interval(
+            evaluate, view, t_min, p_min, t_max, p_max, max_depth, max_step, state
+        )
+        return
+    if interval_depth > MAX_PROBLEM_BISECTIONS:
+        if min_defined or max_defined:
+            lo, plo, hi, phi = _shrink_to_defined(
+                evaluate, t_min, p_min, t_max, p_max
+            )
+            if (_is_finite_point(plo) and _is_finite_point(phi) and hi > lo
+                    and not (lo == t_min and hi == t_max)):
+                _sample_defined_interval(
+                    evaluate, view, lo, plo, hi, phi, max_depth, max_step, state
+                )
+        return
+    split = (t_min + t_max) * 0.5
+    pm = evaluate(split)
+    _sample_problem_interval(
+        evaluate, view, t_min, p_min, split, pm, interval_depth + 1,
+        max_depth, max_step, state,
+    )
+    _sample_problem_interval(
+        evaluate, view, split, pm, t_max, p_max, interval_depth + 1,
+        max_depth, max_step, state,
+    )
 
 
 def plot_curve3d(
@@ -217,7 +462,13 @@ def plot_curve3d(
     max_depth: int = MAX_DEFINED_BISECTIONS,
     min_sample_points: float | None = None,
 ) -> Operations:
-    """Sample a 3-D parametric curve into world-space MOVE_TO/LINE_TO/END operations."""
+    """Sample a 3-D parametric curve into world-space MOVE_TO/LINE_TO/END operations.
+
+    This follows GGB's CurveSegmentPlotter: endpoint-undefined intervals are searched for
+    defined sub-intervals, midpoint-undefined intervals split into problem intervals, and
+    a chord whose distance/angle is still invalid at maximum bisection depth is checked
+    with ``isContinuous`` before it is turned into a MOVE_TO instead of a LINE_TO.
+    """
     t_min, t_max = float(t_range[0]), float(t_range[1])
     if not (math.isfinite(t_min) and math.isfinite(t_max) and t_max > t_min):
         raise ValueError("t_range must be finite and increasing")
@@ -236,30 +487,17 @@ def plot_curve3d(
     else:
         min_points = max(8.0, float(min_sample_points))
     max_step = (t_max - t_min) / min_points
-    p0 = evaluate(t_min)
-    p1 = evaluate(t_max)
-    out: list[Point | None] = [p0]
-    _refine(evaluate, view, t_min, p0, t_max, p1, 0, max_depth, max_step, out)
-    operations: Operations = []
-    has_current = False
-    last: Point | None = None
-    for point in out:
-        if not _is_finite_point(point):
-            if has_current:
-                operations.append(("END",))
-            has_current = False
-            last = None
-            continue
-        p = point
-        if not has_current or last is None:
-            operations.append(("MOVE_TO", p[0], p[1], p[2]))
-            has_current = True
-        elif p != last:
-            operations.append(("LINE_TO", p[0], p[1], p[2]))
-        last = p
-    if has_current:
-        operations.append(("END",))
-    return operations
+    state = _PathOperations()
+    try:
+        p0 = evaluate(t_min)
+        p1 = evaluate(t_max)
+        _sample_problem_interval(
+            evaluate, view, t_min, p0, t_max, p1, 0, max_depth, max_step, state
+        )
+        state.end_path()
+    finally:
+        pass
+    return state.operations
 
 
 def calc_arc_longitudes(radius: float, pixels_per_world: float,

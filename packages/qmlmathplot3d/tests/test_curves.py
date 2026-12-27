@@ -141,3 +141,50 @@ def test_analytic_hyperbola_and_parabola_follow_the_visible_box() -> None:
     pts = [op for op in par if op[0] in ("MOVE_TO", "LINE_TO")]
     assert max(float(p[1]) for p in pts) == pytest.approx(3.0, abs=0.2)
     assert all(math.isfinite(float(p[i])) for p in pts for i in (1, 2, 3))
+
+
+def test_curve_undefined_at_an_endpoint_plots_the_defined_part() -> None:
+    view = _view()
+    # sqrt(t) is undefined at t = -1 and t = -2; GGB's problem interval bisection
+    # must still find and plot the defined right half.
+    for t_min in (-1.0, -2.0):
+        ops = plot_curve3d(lambda t: (t, math.sqrt(t), 0.0), (t_min, 2.0), view)
+        points = [op[1:] for op in ops if op[0] in ("MOVE_TO", "LINE_TO")]
+        assert points
+        assert min(p[0] for p in points) >= -1e-9
+        assert max(p[0] for p in points) == pytest.approx(2.0)
+        assert any(p[0] > 1.5 for p in points)
+
+
+def test_curve_discontinuity_is_not_bridged() -> None:
+    view = _view()
+    ops = plot_curve3d(
+        lambda t: (t, -1.0 if t < 0.0 else 1.0, 0.0),
+        (-1.0, 1.0),
+        view,
+    )
+    paths: list[list[tuple[float, float, float]]] = []
+    current: list[tuple[float, float, float]] = []
+    for op in ops:
+        if op[0] == "MOVE_TO":
+            if current:
+                paths.append(current)
+            current = [(float(op[1]), float(op[2]), float(op[3]))]
+        elif op[0] == "LINE_TO" and current:
+            current.append((float(op[1]), float(op[2]), float(op[3])))
+        elif op[0] == "END" and current:
+            paths.append(current)
+            current = []
+    if current:
+        paths.append(current)
+    assert len(paths) >= 2
+    # Every stroked segment stays on one side of the jump.
+    for path in paths:
+        for p0, p1 in zip(path, path[1:]):
+            assert (p0[1] < 0.0) == (p1[1] < 0.0)
+
+
+def test_curve_offscreen_segments_are_not_emitted() -> None:
+    view = _view()
+    ops = plot_curve3d(lambda t: (t, 100.0, 0.0), (-1.0, 1.0), view)
+    assert not any(op[0] in ("MOVE_TO", "LINE_TO") for op in ops)
