@@ -388,3 +388,10 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   transverse/eigen direction, then the operations are clipped with `clip_operations`.
 - The explorer exposes circle, hyperbola (``a, b``) and parabola (``p``) modes.
 
+## Clipping cube
+
+- `meshclip.clip_mesh()` applies GGB's clipping-cube idea to analytic quadric meshes
+  (Sutherland-Hodgman per triangle, interpolating normals). It is a fast no-op when all
+  vertices are already inside; the explorer clips analytic quadrics to the visible box.
+- Curve/conic paths use `clip_operations` on the same box before tube generation.
+

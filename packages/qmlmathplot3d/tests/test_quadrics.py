@@ -94,3 +94,19 @@ def test_axis_aligned_quadric_meshes_are_finite_and_cover_the_visible_box() -> N
         assert mesh.triangle_count > 0
         assert all(math.isfinite(v) for p in mesh.positions for v in p)
         assert all(math.isfinite(v) for n in mesh.normals for v in n)
+
+
+def test_clip_mesh_trims_analytic_quadrics_to_the_clipping_cube() -> None:
+    from qmlmathplot3d import clip_mesh
+
+    view = _view()
+    mesh = ellipsoid_mesh((0.0, 0.0, 0.0), (1.5, 1.5, 1.5), view)
+    clipped = clip_mesh(mesh, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0))
+    assert clipped.triangle_count > 0
+    assert clipped.bounds_min == pytest.approx((-1.0, -1.0, -1.0), abs=1e-6)
+    assert clipped.bounds_max == pytest.approx((1.0, 1.0, 1.0), abs=1e-6)
+    empty = clip_mesh(mesh, (5.0, 5.0, 5.0), (6.0, 6.0, 6.0))
+    assert empty.triangle_count == 0
+    # A mesh already inside the box is returned unchanged.
+    small = ellipsoid_mesh((0.0, 0.0, 0.0), (0.5, 0.5, 0.5), view)
+    assert clip_mesh(small, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)) is small

@@ -25,6 +25,7 @@ from qmlmathplot3d import (
     axis_ticks_meshes,
     camera_axis_layout,
     circle_operations,
+    clip_mesh,
     clip_operations,
     cone_mesh,
     cylinder_mesh,
@@ -500,6 +501,7 @@ class SurfaceExplorer(QObject):
                     bounds=(bounds_min, bounds_max),
                     resolution=cells,
                 )
+            mesh = clip_mesh(mesh, bounds_min, bounds_max)
         elif self._mode == "curve":
             view = self._camera_view()
             t_range = _auto_curve_t_range(fn, extents, center=(tx, ty, tz))
