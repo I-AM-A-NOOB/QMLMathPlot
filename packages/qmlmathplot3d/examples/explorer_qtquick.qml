@@ -466,16 +466,37 @@ ApplicationWindow {
                         text: modelData.text
                         color: modelData.color
                         font.pixelSize: 11
+                        readonly property real axisEps: Math.max(1e-6, explorer.range * 0.04)
+                        property var axisVector: modelData.axis === "x" ? Qt.vector3d(1, 0, 0)
+                                               : modelData.axis === "y" ? Qt.vector3d(0, 0, -1)
+                                               : modelData.axis === "z" ? Qt.vector3d(0, 1, 0)
+                                               : Qt.vector3d(0, 0, 0)
                         property var p: {
                             // Read the camera state so this binding refreshes on orbit/zoom.
                             window.yaw;
                             window.pitch;
                             window.distance;
+                            window.targetX;
+                            window.targetY;
+                            window.targetZ;
                             return view3d.mapFrom3DScene(
                                 Qt.vector3d(modelData.sx, modelData.sy, modelData.sz));
                         }
-                        x: Math.round(p.x - width / 2)
-                        y: Math.round(p.y - height / 2)
+                        property var pAxis: view3d.mapFrom3DScene(Qt.vector3d(
+                            modelData.sx + axisVector.x * axisEps,
+                            modelData.sy + axisVector.y * axisEps,
+                            modelData.sz + axisVector.z * axisEps))
+                        property real axisDx: pAxis.x - p.x
+                        property real axisDy: pAxis.y - p.y
+                        property real axisLen: Math.max(1e-6, Math.hypot(axisDx, axisDy))
+                        // GGB DrawAxis3D.updateDecorations: offset numbers along the
+                        // screen-space normal of the projected axis.
+                        property real normalX: -axisDy / axisLen
+                        property real normalY: axisDx / axisLen
+                        property real labelOffset: modelData.kind === "tick"
+                            ? (modelData.axis === "x" ? -7.0 : 7.0) : 0.0
+                        x: Math.round(p.x - width / 2 + normalX * labelOffset)
+                        y: Math.round(p.y - height / 2 + normalY * labelOffset)
                         visible: p.z > 0 && p.x > -30 && p.x < parent.width + 30
                                  && p.y > -30 && p.y < parent.height + 30
                     }

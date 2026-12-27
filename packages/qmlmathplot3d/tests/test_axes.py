@@ -106,3 +106,12 @@ def test_axes_labels_can_include_tick_values():
     assert texts.count("0") == 1
     assert "2" in texts and "-2" in texts
     assert "1" in texts and "-1" in texts
+
+
+def test_tick_labels_carry_axis_metadata_for_screen_normal_offset():
+    labels = axes_labels((2.0, 2.0, 1.0), step=0.5)
+    ticks = [entry for entry in labels if entry["kind"] == "tick"]
+    assert ticks
+    assert {entry["axis"] for entry in ticks} == {"x", "y", "z"}
+    assert any(entry["kind"] == "origin" and entry["text"] == "0" for entry in labels)
+    assert any(entry["kind"] == "axis" and entry["text"] == "X" for entry in labels)

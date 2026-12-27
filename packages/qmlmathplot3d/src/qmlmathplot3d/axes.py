@@ -256,11 +256,13 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
     centers = {"x": cx, "y": cy, "z": cz}
     labels: list[dict[str, object]] = []
 
-    def add(x: float, y: float, z: float, text: str, color: str) -> None:
+    def add(x: float, y: float, z: float, text: str, color: str,
+            axis: str | None = None, kind: str = "origin") -> None:
         labels.append({
             "text": text, "color": color,
             # QtQuick3D is Y-up; math (x, y, z) -> scene (x, z, -y).
             "sx": x, "sy": z, "sz": -y,
+            "axis": axis, "kind": kind,
         })
 
     def axis_point(axis: str, value: float) -> tuple[float, float, float]:
@@ -277,10 +279,12 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
         c = centers[axis]
         offset = max(0.15, e * 0.12)
         add(x * (c + e + offset), y * (c + e + offset), z * (c + e + offset),
-            axis.upper(), color)
+            axis.upper(), color, axis, "axis")
         if step is None:
-            add(x * (c - e), y * (c - e), z * (c - e), f"{c - e:g}", "#c8ccd2")
-            add(x * (c + e), y * (c + e), z * (c + e), f"{c + e:g}", "#c8ccd2")
+            add(x * (c - e), y * (c - e), z * (c - e), f"{c - e:g}", "#c8ccd2",
+                axis, "tick")
+            add(x * (c + e), y * (c + e), z * (c + e), f"{c + e:g}", "#c8ccd2",
+                axis, "tick")
         else:
             k0 = int(math.ceil((c - e) / step - 1e-9))
             k1 = int(math.floor((c + e) / step + 1e-9))
@@ -288,7 +292,7 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
                 if k == 0:
                     continue
                 px, py, pz = axis_point(axis, k * step)
-                add(px, py, pz, f"{k * step:g}", "#c8ccd2")
+                add(px, py, pz, f"{k * step:g}", "#c8ccd2", axis, "tick")
     # one origin label (the QML overlay hides it when it projects off screen)
-    add(0.0, 0.0, 0.0, "0", "#c8ccd2")
+    add(0.0, 0.0, 0.0, "0", "#c8ccd2", None, "origin")
     return labels
