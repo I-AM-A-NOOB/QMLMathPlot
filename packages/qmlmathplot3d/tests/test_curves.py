@@ -114,3 +114,30 @@ def test_ellipse_is_analytic_and_closed() -> None:
     assert max(xs) == pytest.approx(2.0, abs=2e-6)
     assert max(ys) == pytest.approx(1.0, abs=2e-6)
     assert ops[0][1:] == pytest.approx(ops[-2][1:]) if ops[-2][0] == "LINE_TO" else True
+
+
+def test_analytic_hyperbola_and_parabola_follow_the_visible_box() -> None:
+    import math
+
+    from qmlmathplot3d import (
+        CurveView3D,
+        hyperbola_operations,
+        parabola_operations,
+    )
+
+    view = CurveView3D(eye=(0.0, -9.0, 3.0), target=(0.0, 0.0, 0.0),
+                       width=900, height=700)
+    lo, hi = (-3.0, -3.0, -3.0), (3.0, 3.0, 3.0)
+    hyp = hyperbola_operations((0, 0, 0), (0, 0, 1), 1.0, 1.0, view,
+                               bounds_min=lo, bounds_max=hi)
+    moves = sum(1 for op in hyp if op[0] == "MOVE_TO")
+    assert moves == 2
+    xs = [float(op[1]) for op in hyp if op[0] in ("MOVE_TO", "LINE_TO")]
+    assert max(xs) > 2.5 and min(xs) < -2.5
+
+    par = parabola_operations((0, 0, 0), (0, 0, 1), 1.0, view,
+                              bounds_min=lo, bounds_max=hi)
+    assert par and par[0][0] == "MOVE_TO"
+    pts = [op for op in par if op[0] in ("MOVE_TO", "LINE_TO")]
+    assert max(float(p[1]) for p in pts) == pytest.approx(3.0, abs=0.2)
+    assert all(math.isfinite(float(p[i])) for p in pts for i in (1, 2, 3))

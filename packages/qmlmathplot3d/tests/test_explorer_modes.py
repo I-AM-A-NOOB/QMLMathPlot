@@ -238,3 +238,15 @@ def test_implicit_mode_uses_analytic_quadric_meshes() -> None:
         assert explorer._quadric is not None
         assert explorer._quadric[0] == kind
         assert geometry.mesh is not None and geometry.mesh.triangle_count > 0
+
+
+def test_hyperbola_and_parabola_modes_build_tubes() -> None:
+    module = _explorer_module()
+    for mode, expression in (("hyperbola", "1, 1"), ("parabola", "1")):
+        geometry = _Geometry()
+        explorer = module.SurfaceExplorer(geometry)
+        explorer.setMode(mode)
+        explorer.setExpression(expression)
+        assert explorer.error == ""
+        assert geometry.mesh is not None
+        assert geometry.mesh.triangle_count > 0

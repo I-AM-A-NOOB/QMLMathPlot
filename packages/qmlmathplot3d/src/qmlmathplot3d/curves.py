@@ -25,6 +25,8 @@ __all__ = [
     "calc_arc_longitudes",
     "circle_operations",
     "ellipse_operations",
+    "hyperbola_operations",
+    "parabola_operations",
     "clip_operations",
     "plot_curve3d",
     "tube_mesh",
@@ -348,6 +350,91 @@ def ellipse_operations(center: Point, normal: Point, semi_u: float, semi_v: floa
         ops.append(("LINE_TO", p[0], p[1], p[2]))
     ops.append(("END",))
     return ops
+
+
+def _interval_along_box(center: Point, direction: Point, lo: Point, hi: Point) -> tuple[float, float]:
+    values = []
+    for x in (lo[0], hi[0]):
+        for y in (lo[1], hi[1]):
+            for z in (lo[2], hi[2]):
+                p = (x - center[0], y - center[1], z - center[2])
+                values.append(_dot(p, direction))
+    return min(values), max(values)
+
+
+def _polyline_ops(points: list[Point]) -> Operations:
+    if not points:
+        return []
+    ops: Operations = [("MOVE_TO", points[0][0], points[0][1], points[0][2])]
+    for p in points[1:]:
+        ops.append(("LINE_TO", p[0], p[1], p[2]))
+    ops.append(("END",))
+    return ops
+
+
+def hyperbola_operations(center: Point, normal: Point, semi_transverse: float,
+                         semi_conjugate: float, view: CurveView3D, *,
+                         bounds_min: Point = (-1.0, -1.0, -1.0),
+                         bounds_max: Point = (1.0, 1.0, 1.0),
+                         max_points: int = 512) -> Operations:
+    """Analytic hyperbola branches (GGB DrawConic3D.updateHyperbola)."""
+    a, b = float(semi_transverse), float(semi_conjugate)
+    if a <= 0.0 or b <= 0.0:
+        raise ValueError("semi-axes must be positive")
+    u, v, _n = _orthonormal_basis(normal)
+    scale = 1.0 / view.world_per_pixel(center)
+    ops: Operations = []
+    for sigma in (1.0, -1.0):
+        direction = (u[0] * sigma, u[1] * sigma, u[2] * sigma)
+        _lo, hi = _interval_along_box(center, direction, bounds_min, bounds_max)
+        if hi <= a:
+            continue
+        t_max = math.acosh(max(1.0, hi / a))
+        n = calc_arc_longitudes(max(a * math.cosh(t_max), b * math.sinh(t_max)),
+                               scale, max_longitude=max_points)
+        n = max(16, min(max_points, n * 4))
+        pts: list[Point] = []
+        for i in range(n + 1):
+            t = -t_max + 2.0 * t_max * i / n
+            ch, sh = math.cosh(t), math.sinh(t)
+            pts.append((
+                center[0] + sigma * a * ch * u[0] + b * sh * v[0],
+                center[1] + sigma * a * ch * u[1] + b * sh * v[1],
+                center[2] + sigma * a * ch * u[2] + b * sh * v[2],
+            ))
+        ops.extend(_polyline_ops(pts))
+    return ops
+
+
+def parabola_operations(center: Point, normal: Point, p: float,
+                        view: CurveView3D, *,
+                        bounds_min: Point = (-1.0, -1.0, -1.0),
+                        bounds_max: Point = (1.0, 1.0, 1.0),
+                        max_points: int = 512) -> Operations:
+    """Analytic parabola (GGB DrawConic3D.updateParabola)."""
+    p = float(p)
+    if p <= 0.0:
+        raise ValueError("p must be positive")
+    u, v, _n = _orthonormal_basis(normal)
+    _lo, hi = _interval_along_box(center, u, bounds_min, bounds_max)
+    if hi <= 0.0:
+        return []
+    t_max = math.sqrt(2.0 * hi / p)
+    scale = 1.0 / view.world_per_pixel(center)
+    radius = max(p * t_max * t_max * 0.5, p * t_max)
+    n = calc_arc_longitudes(max(1e-9, radius), scale, max_longitude=max_points)
+    n = max(32, min(max_points, n * 4))
+    pts: list[Point] = []
+    for i in range(n + 1):
+        t = -t_max + 2.0 * t_max * i / n
+        uu = p * t * t * 0.5
+        vv = p * t
+        pts.append((
+            center[0] + uu * u[0] + vv * v[0],
+            center[1] + uu * u[1] + vv * v[1],
+            center[2] + uu * u[2] + vv * v[2],
+        ))
+    return _polyline_ops(pts)
 
 
 def _paths(operations: Iterable[tuple[object, ...]]) -> list[list[Point]]:

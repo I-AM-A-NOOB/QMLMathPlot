@@ -30,9 +30,11 @@ from qmlmathplot3d import (
     cylinder_mesh,
     ellipsoid_mesh,
     grid_mesh,
+    hyperbola_operations,
     hyperboloid_mesh,
     implicit_resolution,
     implicit_surface,
+    parabola_operations,
     parabolic_cylinder_mesh,
     paraboloid_mesh,
     plot_curve3d,
@@ -289,7 +291,7 @@ class SurfaceExplorer(QObject):
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
-        if mode not in ("surface", "implicit", "curve", "circle"):
+        if mode not in ("surface", "implicit", "curve", "circle", "hyperbola", "parabola"):
             return
         if mode == self._mode:
             return
@@ -300,6 +302,10 @@ class SurfaceExplorer(QObject):
             self._expression = "cos(t), sin(t), t / 3"
         elif mode == "circle":
             self._expression = "2"
+        elif mode == "hyperbola":
+            self._expression = "1, 1"
+        elif mode == "parabola":
+            self._expression = "1"
         else:
             self._expression = "sin(x) * cos(y)"
         self.expressionChanged.emit()
@@ -323,7 +329,7 @@ class SurfaceExplorer(QObject):
         if key != self._callable_key or self._callable is None:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
-            elif self._mode == "circle":
+            elif self._mode in ("circle", "hyperbola", "parabola"):
                 fn = None
             else:
                 fn = _make_function(self._expression, implicit=self._mode == "implicit")
@@ -386,7 +392,7 @@ class SurfaceExplorer(QObject):
     def _rebuild(self, *, live: bool = False) -> None:
         self._cancel_refinement()
         self._needs_refine = bool(live)
-        if live and self._mode in ("curve", "circle", "implicit"):
+        if live and self._mode in ("curve", "circle", "hyperbola", "parabola", "implicit"):
             now = time.perf_counter()
             # The camera animation updates at ~60 Hz; rebuilding the tube mesh every tick
             # costs more than a frame in Python.  Keep the world-space mesh and rebuild it
@@ -395,11 +401,26 @@ class SurfaceExplorer(QObject):
                 self._update_axes(self._mesh)
                 return
             self._last_live_mesh = now
+        radius = 0.0
+        semi_a = semi_b = parabola_p = 0.0
         try:
             if self._mode == "circle":
                 radius = float(self._expression)
                 if radius <= 0.0:
                     raise ValueError("radius must be positive")
+                fn = None
+            elif self._mode == "hyperbola":
+                parts = [part.strip() for part in self._expression.split(",")]
+                if len(parts) != 2:
+                    raise ValueError("expected a, b")
+                semi_a, semi_b = float(parts[0]), float(parts[1])
+                if semi_a <= 0.0 or semi_b <= 0.0:
+                    raise ValueError("a and b must be positive")
+                fn = None
+            elif self._mode == "parabola":
+                parabola_p = float(self._expression)
+                if parabola_p <= 0.0:
+                    raise ValueError("p must be positive")
                 fn = None
             else:
                 fn = self._callable_for_current()
@@ -495,6 +516,20 @@ class SurfaceExplorer(QObject):
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
+            operations = clip_operations(operations, bounds_min, bounds_max)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+        elif self._mode == "hyperbola":
+            view = self._camera_view()
+            operations = hyperbola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
+                                              semi_a, semi_b, view,
+                                              bounds_min=bounds_min, bounds_max=bounds_max)
+            operations = clip_operations(operations, bounds_min, bounds_max)
+            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+        elif self._mode == "parabola":
+            view = self._camera_view()
+            operations = parabola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
+                                             parabola_p, view,
+                                             bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
             mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
         else:

@@ -35,10 +35,14 @@ ApplicationWindow {
         "cos(t), sin(2*t), sin(3*t)"
     ]
     readonly property var circleSamples: ["1", "2", "3"]
+    readonly property var hyperbolaSamples: ["1, 1", "2, 1", "1, 2"]
+    readonly property var parabolaSamples: ["1", "2", "0.5"]
     readonly property var activeSamples:
         explorer.mode === "implicit" ? implicitSamples
         : explorer.mode === "curve" ? curveSamples
-        : explorer.mode === "circle" ? circleSamples : surfaceSamples
+        : explorer.mode === "circle" ? circleSamples
+        : explorer.mode === "hyperbola" ? hyperbolaSamples
+        : explorer.mode === "parabola" ? parabolaSamples : surfaceSamples
 
     // Orbit camera in scene space (QtQuick3D is Y-up).
     property real yaw: 28.0
@@ -205,7 +209,9 @@ ApplicationWindow {
                     { text: "z = f(x,y)", value: "surface" },
                     { text: "F(x,y,z) = 0", value: "implicit" },
                     { text: "curve (t -> x,y,z)", value: "curve" },
-                    { text: "circle (analytic)", value: "circle" }
+                    { text: "circle (analytic)", value: "circle" },
+                    { text: "hyperbola (analytic)", value: "hyperbola" },
+                    { text: "parabola (analytic)", value: "parabola" }
                 ]
                 textRole: "text"
                 valueRole: "value"
@@ -217,6 +223,8 @@ ApplicationWindow {
             }
             Label { text: explorer.mode === "implicit" ? "F ="
                     : explorer.mode === "circle" ? "r ="
+                    : explorer.mode === "hyperbola" ? "a, b ="
+                    : explorer.mode === "parabola" ? "p ="
                     : explorer.mode === "curve" ? "curve =" : "z =" }
             TextField {
                 id: expressionField
@@ -228,6 +236,10 @@ ApplicationWindow {
                     ? "x(t), y(t), z(t): cos(t), sin(t), t / 3 …"
                     : explorer.mode === "circle"
                     ? "radius: 2"
+                    : explorer.mode === "hyperbola"
+                    ? "a, b: 1, 1"
+                    : explorer.mode === "parabola"
+                    ? "p: 1"
                     : "x,y expression: sin(x)*cos(y) …"
                 onAccepted: window.draw()
             }

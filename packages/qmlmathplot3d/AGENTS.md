@@ -379,3 +379,12 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - Longitude follows GGB's ``calcSphereLongitudesNeeded`` screen-size rule; live zoom uses
   a lower fixed longitude and full analytic resolution is rebuilt when the gesture stops.
 
+## Analytic conics
+
+- Circles, ellipses, hyperbolas and parabolas use GGB's analytic conic parameterisation
+  (`DrawConic3D`: ``calcArcLongitudesNeeded`` / `hyperbolaBranch` / `parabola`) rather
+  than adaptive curve sampling.
+- Hyperbola/parabola parameter ranges come from the clipping box projection along the
+  transverse/eigen direction, then the operations are clipped with `clip_operations`.
+- The explorer exposes circle, hyperbola (``a, b``) and parabola (``p``) modes.
+
