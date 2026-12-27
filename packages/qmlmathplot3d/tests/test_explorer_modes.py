@@ -209,3 +209,32 @@ def test_pan_target_moves_sampling_and_axes_center() -> None:
     assert cy == pytest.approx(-3.0, abs=0.05)
     layout_center = explorer._layout[2]
     assert layout_center == pytest.approx((1.0, -3.0, 2.0))
+
+
+def test_quadric_classifier_covers_ggb_analytic_families() -> None:
+    module = _explorer_module()
+    assert module._quadric_from_expression("x*x + y*y - z*z - 1")[0] == "hyperboloid_one"
+    assert module._quadric_from_expression("x*x - y*y - z*z - 1")[0] == "hyperboloid_two"
+    assert module._quadric_from_expression("x*x + y*y - z*z")[0] == "cone"
+    assert module._quadric_from_expression("x*x + y*y - z")[0] == "paraboloid"
+    assert module._quadric_from_expression("x*x - y*y - z")[0] == "paraboloid"
+    assert module._quadric_from_expression("x*x + y*y - 1")[0] == "cylinder"
+    assert module._quadric_from_expression("x*x - y*y - 1")[0] == "cylinder"
+    assert module._quadric_from_expression("z - x*x")[0] == "parabolic_cylinder"
+
+
+def test_implicit_mode_uses_analytic_quadric_meshes() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("implicit")
+    for expression, kind in (
+        ("x*x + y*y - z*z - 1", "hyperboloid_one"),
+        ("x*x + y*y - z*z", "cone"),
+        ("x*x + y*y - 1", "cylinder"),
+        ("z - x*x", "parabolic_cylinder"),
+    ):
+        explorer.setExpression(expression)
+        assert explorer._quadric is not None
+        assert explorer._quadric[0] == kind
+        assert geometry.mesh is not None and geometry.mesh.triangle_count > 0

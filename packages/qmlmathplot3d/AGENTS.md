@@ -369,3 +369,13 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - Axis/grid/labels and surface sampling ranges follow the pan target; the analytic
   ellipsoid stays world-fixed (only its camera target moves).
 
+## Analytic quadrics
+
+- Spheres/ellipsoids, one-/two-sheet hyperboloids, cones, elliptic/hyperbolic
+  paraboloids, elliptic/hyperbolic cylinders and parabolic cylinders use analytic
+  parametric meshes (GGB ``DrawQuadric3D`` families), not Marching Cubes.
+- The demo host classifies axis-aligned second-degree expressions; rotated quadrics and
+  ambiguous degenerate forms still fall back to Marching Cubes.
+- Longitude follows GGB's ``calcSphereLongitudesNeeded`` screen-size rule; live zoom uses
+  a lower fixed longitude and full analytic resolution is rebuilt when the gesture stops.
+

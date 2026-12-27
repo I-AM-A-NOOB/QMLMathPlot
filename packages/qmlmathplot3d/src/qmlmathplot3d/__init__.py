@@ -28,7 +28,12 @@ from .curves import (
 from .implicit import implicit_resolution, implicit_surface
 from .quadrics import (
     calc_sphere_longitudes,
+    cone_mesh,
+    cylinder_mesh,
     ellipsoid_mesh,
+    hyperboloid_mesh,
+    parabolic_cylinder_mesh,
+    paraboloid_mesh,
     sphere_mesh,
 )
 from .surface import AdaptiveSurfaceBuilder, SurfaceMesh, adaptive_surface, regular_surface
@@ -38,6 +43,8 @@ __all__ = ["__version__", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder"
            "calc_arc_longitudes", "circle_operations", "ellipse_operations",
            "clip_operations", "plot_curve3d", "tube_mesh",
            "calc_sphere_longitudes", "sphere_mesh", "ellipsoid_mesh",
+           "hyperboloid_mesh", "cone_mesh", "paraboloid_mesh", "cylinder_mesh",
+           "parabolic_cylinder_mesh",
            "axes_labels", "axes_meshes", "axis_ticks_meshes",
            "bar_mesh",
            "grid_mesh", "nice_range", "camera_axis_layout", "SurfaceGeometry"]

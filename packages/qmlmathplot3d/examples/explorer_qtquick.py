@@ -26,10 +26,15 @@ from qmlmathplot3d import (
     camera_axis_layout,
     circle_operations,
     clip_operations,
+    cone_mesh,
+    cylinder_mesh,
     ellipsoid_mesh,
     grid_mesh,
+    hyperboloid_mesh,
     implicit_resolution,
     implicit_surface,
+    parabolic_cylinder_mesh,
+    paraboloid_mesh,
     plot_curve3d,
     regular_surface,
     tube_mesh,
@@ -152,8 +157,8 @@ class SurfaceExplorer(QObject):
         self._needs_refine = False
         self._callable_key: tuple[str, str] | None = None
         self._callable = None
-        self._ellipsoid_key: str | None = None
-        self._ellipsoid: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+        self._quadric_key: str | None = None
+        self._quadric: tuple | None = None
         self._async_refine = bool(async_refine)
         self._last_live_mesh = 0.0
         self._builder: AdaptiveSurfaceBuilder | None = None
@@ -411,17 +416,54 @@ class SurfaceExplorer(QObject):
         bounds_min = (tx - ex, ty - ey, tz - ez)
         bounds_max = (tx + ex, ty + ey, tz + ez)
         if self._mode == "implicit":
-            if self._ellipsoid_key != self._expression:
-                self._ellipsoid = _ellipsoid_from_expression(self._expression)
-                self._ellipsoid_key = self._expression
-            quadric = self._ellipsoid
+            if self._quadric_key != self._expression:
+                self._quadric = _quadric_from_expression(self._expression)
+                self._quadric_key = self._expression
+            quadric = self._quadric
             if quadric is not None:
-                # GGB draws spheres/ellipsoids as analytic longitude/latitude quadrics,
-                # not Marching Cubes; this keeps them round under zoom.
-                center, radii = quadric
+                # GGB draws quadrics analytically instead of Marching Cubes; this keeps
+                # spheres, hyperboloids, paraboloids, cones and cylinders smooth on zoom.
                 view = self._camera_view()
-                mesh = ellipsoid_mesh(center, radii, view,
-                                      longitude=32 if live else None)
+                kind = quadric[0]
+                longitude = 32 if live else None
+                if kind == "ellipsoid":
+                    _, center, radii = quadric
+                    mesh = ellipsoid_mesh(center, radii, view, longitude=longitude)
+                elif kind == "hyperboloid_one":
+                    _, center, radii, axis = quadric
+                    mesh = hyperboloid_mesh(center, radii, view, axis=axis, sheets=1,
+                                            bounds_min=bounds_min, bounds_max=bounds_max,
+                                            longitude=longitude)
+                elif kind == "hyperboloid_two":
+                    _, center, radii, axis = quadric
+                    mesh = hyperboloid_mesh(center, radii, view, axis=axis, sheets=2,
+                                            bounds_min=bounds_min, bounds_max=bounds_max,
+                                            longitude=longitude)
+                elif kind == "cone":
+                    _, center, radii, axis = quadric
+                    mesh = cone_mesh(center, radii, view, axis=axis,
+                                     bounds_min=bounds_min, bounds_max=bounds_max,
+                                     longitude=longitude)
+                elif kind == "paraboloid":
+                    _, center, radii, axis, cu, cv = quadric
+                    mesh = paraboloid_mesh(center, radii, view, axis=axis,
+                                           coeff_u=cu, coeff_v=cv,
+                                           bounds_min=bounds_min, bounds_max=bounds_max,
+                                           longitude=longitude)
+                elif kind == "cylinder":
+                    _, center, radii, axis, hyperbolic, sign = quadric
+                    mesh = cylinder_mesh(center, radii, view, axis=axis,
+                                         hyperbolic=hyperbolic, sign=sign,
+                                         bounds_min=bounds_min, bounds_max=bounds_max,
+                                         longitude=longitude)
+                elif kind == "parabolic_cylinder":
+                    _, center, radii, axis, cu = quadric
+                    mesh = parabolic_cylinder_mesh(center, radii, view, axis=axis,
+                                                   coeff_u=cu,
+                                                   bounds_min=bounds_min, bounds_max=bounds_max,
+                                                   longitude=longitude)
+                else:
+                    raise ValueError(f"unknown quadric kind {kind!r}")
             else:
                 cells = implicit_resolution(
                     extents,
@@ -560,11 +602,21 @@ def _make_curve3d(text: str):
 
 
 def _ellipsoid_from_expression(text: str):
-    """Recognise an axis-aligned ellipsoid/sphere in the demo's F(x,y,z) input.
+    """Compatibility wrapper: return (center, radii) only for ellipsoids."""
+    quadric = _quadric_from_expression(text)
+    if quadric is not None and quadric[0] == "ellipsoid":
+        return quadric[1], quadric[2]
+    return None
 
-    The library itself does not parse algebra; this host-side convenience mirrors the
-    role of GeoGebra's algebra kernel, which classifies a quadratic as a quadric before
-    choosing DrawQuadric3D instead of the implicit Marching-Cubes path.
+_AXIS_BASIS = {0: (1, 2, 0), 1: (2, 0, 1), 2: (0, 1, 2)}
+
+
+def _quadric_from_expression(text: str):
+    """Axis-aligned second-degree F(x,y,z)=0 -> analytic quadric descriptor.
+
+    Mirrors the role of GeoGebra's algebra kernel: classify the quadratic before choosing
+    an analytic ``DrawQuadric3D`` path instead of Marching Cubes. General rotated quadrics
+    still fall back to Marching Cubes.
     """
     import sympy as sp
     from sympy.parsing.sympy_parser import parse_expr
@@ -577,26 +629,136 @@ def _ellipsoid_from_expression(text: str):
         return None
     if poly.total_degree() != 2:
         return None
-    a = poly.coeff_monomial(x * x)
-    b = poly.coeff_monomial(y * y)
-    c = poly.coeff_monomial(z * z)
-    if not (a and b and c):
-        return None
-    # Reject cross terms and other quadratic monomials.
     if any(poly.coeff_monomial(m) != 0 for m in (x * y, x * z, y * z)):
         return None
-    d = poly.coeff_monomial(x)
-    e = poly.coeff_monomial(y)
-    f = poly.coeff_monomial(z)
-    g = poly.coeff_monomial(1)
-    cx, cy, cz = -d / (2 * a), -e / (2 * b), -f / (2 * c)
-    g0 = g - (a * cx * cx + b * cy * cy + c * cz * cz)
-    if not (a * g0 < 0 and b * g0 < 0 and c * g0 < 0):
-        return None
-    radii = (sp.sqrt(-g0 / a), sp.sqrt(-g0 / b), sp.sqrt(-g0 / c))
-    if any(not r.is_real or float(r) <= 0.0 for r in radii):
-        return None
-    return (float(cx), float(cy), float(cz)), tuple(float(r) for r in radii)
+
+    def c(*monom) -> float:
+        return float(sp.N(poly.coeff_monomial(monom[0] if len(monom) == 1 else monom)))
+
+    q = [float(sp.N(poly.coeff_monomial(x * x))),
+         float(sp.N(poly.coeff_monomial(y * y))),
+         float(sp.N(poly.coeff_monomial(z * z)))]
+    lin = [float(sp.N(poly.coeff_monomial(x))),
+           float(sp.N(poly.coeff_monomial(y))),
+           float(sp.N(poly.coeff_monomial(z)))]
+    g = float(sp.N(poly.coeff_monomial(1)))
+
+    nonzero_q = [i for i, v in enumerate(q) if abs(v) > 1e-12]
+    zero_q = [i for i in range(3) if i not in nonzero_q]
+
+    # --- all three quadratic terms: ellipsoid / hyperboloid / cone -------------------
+    if len(nonzero_q) == 3:
+        a, b, cq = q
+        center = [-lin[0] / (2 * a), -lin[1] / (2 * b), -lin[2] / (2 * cq)]
+        k = g - (lin[0] ** 2 / (4 * a) + lin[1] ** 2 / (4 * b) + lin[2] ** 2 / (4 * cq))
+        signs = [1 if v > 0 else -1 for v in (a, b, cq)]
+        if 1e-12 < abs(k):
+            if signs[0] == signs[1] == signs[2]:
+                # ellipsoid only when the constant has opposite sign to the coefficients
+                if (a * k < 0) and (b * k < 0) and (cq * k < 0):
+                    radii = [math.sqrt(-k / a), math.sqrt(-k / b), math.sqrt(-k / cq)]
+                    return ("ellipsoid", tuple(center), tuple(radii))
+                return None
+        else:
+            if signs[0] == signs[1] == signs[2]:
+                return None
+        # mixed signs: the axis whose sign differs is the distinguished axis
+        if signs[0] == signs[1]:
+            single = 2
+        elif signs[1] == signs[2]:
+            single = 0
+        else:
+            single = 1
+        if not (signs[(single + 1) % 3] == signs[(single + 2) % 3]
+                and signs[single] != signs[(single + 1) % 3]):
+            return None
+        u_idx, v_idx, w_idx = _AXIS_BASIS[single]
+        q_other = signs[u_idx]
+        abs_other = abs(q[u_idx]), abs(q[v_idx]), abs(q[single])
+        if abs(k) <= 1e-12:
+            radii = tuple(1.0 / math.sqrt(max(1e-15, abs_other[i])) for i in range(3))
+            # basis radii order (u, v, w)
+            return ("cone", tuple(center), radii, single)
+        rhs = -q_other * k
+        if rhs > 0:
+            radii = tuple(math.sqrt(rhs) / math.sqrt(abs_other[i]) for i in range(3))
+            return ("hyperboloid_one", tuple(center), radii, single)
+        radii = tuple(math.sqrt(-rhs) / math.sqrt(abs_other[i]) for i in range(3))
+        return ("hyperboloid_two", tuple(center), radii, single)
+
+    # --- one zero quadratic term: paraboloid or cylinder ----------------------------
+    if len(nonzero_q) == 2:
+        w_idx = zero_q[0]
+        u_idx, v_idx, _ = _AXIS_BASIS[w_idx]
+        qu, qv = q[u_idx], q[v_idx]
+        cu = -lin[u_idx] / (2 * qu)
+        cv = -lin[v_idx] / (2 * qv)
+        center = [0.0, 0.0, 0.0]
+        center[u_idx], center[v_idx] = cu, cv
+        k2 = g - (lin[u_idx] ** 2 / (4 * qu) + lin[v_idx] ** 2 / (4 * qv))
+        fw = lin[w_idx]
+        if abs(fw) > 1e-12:
+            # parabolic surface, opening along the zero-quadratic axis
+            center[w_idx] = -k2 / fw
+            a = 1.0 / math.sqrt(abs(qu))
+            b = 1.0 / math.sqrt(abs(qv))
+            coeff_u = -(1.0 if qu > 0 else -1.0) / fw
+            coeff_v = -(1.0 if qv > 0 else -1.0) / fw
+            return ("paraboloid", tuple(center), (a, b), w_idx, coeff_u, coeff_v)
+        if abs(lin[w_idx]) > 1e-12:
+            return None
+        # cylinder along w_idx
+        su = 1 if qu > 0 else -1
+        sv = 1 if qv > 0 else -1
+        if su == sv:
+            rhs = -su * k2
+            if rhs <= 0:
+                return None
+            a = math.sqrt(rhs / abs(qu))
+            b = math.sqrt(rhs / abs(qv))
+            return ("cylinder", tuple(center), (a, b, 1.0), w_idx, False, 1.0)
+        rhs = -su * k2
+        if abs(rhs) <= 1e-12:
+            return None
+        a = math.sqrt(abs(rhs) / abs(qu))
+        b = math.sqrt(abs(rhs) / abs(qv))
+        sign = 1.0 if rhs > 0 else -1.0
+        return ("cylinder", tuple(center), (a, b, 1.0), w_idx, True, sign)
+
+    # --- one quadratic term: parabolic cylinder (or pair of planes) ----------------
+    if len(nonzero_q) == 1:
+        u_idx = nonzero_q[0]
+        free = [i for i in range(3) if i != u_idx]
+        # find the opening axis w among the two zero terms; the other is the free extrusion
+        w_candidates = [i for i in free if abs(lin[i]) > 1e-12]
+        if len(w_candidates) != 1:
+            return None
+        w_idx = w_candidates[0]
+        v_idx = next(i for i in free if i != w_idx)
+        if abs(lin[v_idx]) > 1e-12:
+            return None
+        qu = q[u_idx]
+        cu = -lin[u_idx] / (2 * qu)
+        k1 = g - lin[u_idx] ** 2 / (4 * qu)
+        fw = lin[w_idx]
+        center = [0.0, 0.0, 0.0]
+        center[u_idx] = cu
+        center[w_idx] = -k1 / fw
+        center[v_idx] = 0.0
+        # _AXIS_BASIS[w_idx] gives (u_free, v_free, w); we need quadratic axis as u.
+        basis_u, basis_v, _ = _AXIS_BASIS[w_idx]
+        if u_idx == basis_v and v_idx == basis_u:
+            # swap u/v in the primitive by choosing axis mapping: handled below by radii
+            pass
+        a = 1.0 / math.sqrt(abs(qu))
+        coeff_u = -(1.0 if qu > 0 else -1.0) / fw
+        # If the quadratic axis is the basis-v axis, construct via axis basis swap not
+        # available; fall back to MC for that orientation.
+        if u_idx != basis_u:
+            return None
+        return ("parabolic_cylinder", tuple(center), (a, 1.0), w_idx, coeff_u)
+
+    return None
 
 
 def _make_function(text: str, *, implicit: bool = False):

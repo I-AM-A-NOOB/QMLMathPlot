@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 from qmlmathplot3d import (
     CurveView3D,
@@ -56,3 +58,39 @@ def test_circle_is_clipped_to_the_visible_box() -> None:
     assert all(abs(v) <= 1.5 + 1e-9 for p in points for v in p)
     # The circle (radius 2) is entirely outside the ±1 box, so nothing is drawn.
     assert clip_operations(ops, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)) == []
+
+
+def test_axis_aligned_quadric_meshes_are_finite_and_cover_the_visible_box() -> None:
+    from qmlmathplot3d import (
+        cone_mesh,
+        cylinder_mesh,
+        hyperboloid_mesh,
+        parabolic_cylinder_mesh,
+        paraboloid_mesh,
+    )
+
+    view = _view()
+    bounds_min, bounds_max = (-2.0, -2.0, -2.0), (2.0, 2.0, 2.0)
+    cases = [
+        hyperboloid_mesh((0, 0, 0), (1, 1, 1), view, axis=2, sheets=1,
+                         bounds_min=bounds_min, bounds_max=bounds_max),
+        hyperboloid_mesh((0, 0, 0), (1, 1, 1), view, axis=0, sheets=2,
+                         bounds_min=bounds_min, bounds_max=bounds_max),
+        cone_mesh((0, 0, 0), (1, 1, 1), view, axis=2,
+                  bounds_min=bounds_min, bounds_max=bounds_max),
+        paraboloid_mesh((0, 0, 0), (1, 1), view, axis=2, coeff_u=1, coeff_v=1,
+                        bounds_min=bounds_min, bounds_max=bounds_max),
+        paraboloid_mesh((0, 0, 0), (1, 1), view, axis=2, coeff_u=1, coeff_v=-1,
+                        bounds_min=bounds_min, bounds_max=bounds_max),
+        cylinder_mesh((0, 0, 0), (1, 1, 1), view, axis=2,
+                      bounds_min=bounds_min, bounds_max=bounds_max),
+        cylinder_mesh((0, 0, 0), (1, 1, 1), view, axis=2, hyperbolic=True,
+                      bounds_min=bounds_min, bounds_max=bounds_max),
+        parabolic_cylinder_mesh((0, 0, 0), (1, 1), view, axis=2, coeff_u=1,
+                                bounds_min=bounds_min, bounds_max=bounds_max),
+    ]
+    for mesh in cases:
+        assert mesh.vertex_count > 0
+        assert mesh.triangle_count > 0
+        assert all(math.isfinite(v) for p in mesh.positions for v in p)
+        assert all(math.isfinite(v) for n in mesh.normals for v in n)

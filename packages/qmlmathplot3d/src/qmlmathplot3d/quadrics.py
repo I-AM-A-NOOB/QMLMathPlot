@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 QMLMathPlot contributors
 # SPDX-License-Identifier: GPL-3.0-only
 # Portions derived from GeoGebra's PlotterSurface.java (calcSphereLongitudesNeeded) and
-# DrawQuadric3D.java (EUPL-1.2); modified 2026-12-24. Retain the upstream copyright and
+# DrawQuadric3D.java (EUPL-1.2); modified 2026-12-27. Retain the upstream copyright and
 # licence notices; see THIRD_PARTY_NOTICES.md and LICENSES/EUPL-1.2.txt.
 """Analytic sphere/ellipsoid meshes following GeoGebra's quadric path.
 
@@ -16,14 +16,22 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from .surface import SurfaceMesh
+from .surface import Point, SurfaceMesh
 
 if TYPE_CHECKING:
     from .curves import CurveView3D
 
-__all__ = ["calc_sphere_longitudes", "sphere_mesh", "ellipsoid_mesh"]
+__all__ = [
+    "calc_sphere_longitudes",
+    "sphere_mesh",
+    "ellipsoid_mesh",
+    "hyperboloid_mesh",
+    "cone_mesh",
+    "paraboloid_mesh",
+    "cylinder_mesh",
+    "parabolic_cylinder_mesh",
+]
 
-Point = tuple[float, float, float]
 
 
 def calc_sphere_longitudes(radius: float, pixels_per_world: float,
@@ -102,3 +110,304 @@ def ellipsoid_mesh(center: Point, radii: Point, view: "CurveView3D", *,
         )
     longitude = max(8, min(int(longitude), max_longitude))
     return _mesh(center, (rx, ry, rz), longitude)
+
+
+def _basis(axis: int) -> tuple[int, int, int]:
+    """Canonical (u, v, w) math-axis indices for distinguished axis w."""
+    if axis == 0:
+        return 1, 2, 0
+    if axis == 1:
+        return 2, 0, 1
+    return 0, 1, 2
+
+
+def _math_point(center: Point, basis: tuple[int, int, int],
+                u: float, v: float, w: float) -> Point:
+    coords = [0.0, 0.0, 0.0]
+    coords[basis[0]] = center[basis[0]] + u
+    coords[basis[1]] = center[basis[1]] + v
+    coords[basis[2]] = center[basis[2]] + w
+    return (coords[0], coords[1], coords[2])
+
+
+def _math_normal(basis: tuple[int, int, int],
+                 gu: float, gv: float, gw: float) -> Point:
+    coords = [0.0, 0.0, 0.0]
+    coords[basis[0]] = gu
+    coords[basis[1]] = gv
+    coords[basis[2]] = gw
+    length = math.sqrt(sum(c * c for c in coords))
+    if length <= 1e-12:
+        return (0.0, 0.0, 1.0)
+    return (coords[0] / length, coords[1] / length, coords[2] / length)
+
+
+def _surface_from_grid(positions: list[Point], normals: list[Point],
+                       indices: list[int]) -> SurfaceMesh:
+    if not positions:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    smin = (min(p[0] for p in positions), min(p[1] for p in positions),
+            min(p[2] for p in positions))
+    smax = (max(p[0] for p in positions), max(p[1] for p in positions),
+            max(p[2] for p in positions))
+    return SurfaceMesh(tuple(positions), tuple(normals), tuple(indices), smin, smax)
+
+
+def _grid(rows: int, cols: int, fn, *, close_cols: bool = False):
+    positions: list[Point] = []
+    normals: list[Point] = []
+    for i in range(rows):
+        for j in range(cols):
+            p, n = fn(i, j)
+            positions.append(p)
+            normals.append(n)
+    indices: list[int] = []
+    for i in range(rows - 1):
+        for j in range(cols - 1):
+            a = i * cols + j
+            b = a + 1
+            c = a + cols
+            d = c + 1
+            indices.extend((a, b, d, a, d, c))
+    if close_cols:
+        for i in range(rows - 1):
+            a = i * cols + (cols - 1)
+            c = a + cols
+            b = i * cols
+            d = b + cols
+            indices.extend((a, b, d, a, d, c))
+    return _surface_from_grid(positions, normals, indices)
+
+
+def _local_bounds(bounds_min: Point, bounds_max: Point, center: Point,
+                  idx: int) -> tuple[float, float]:
+    return bounds_min[idx] - center[idx], bounds_max[idx] - center[idx]
+
+
+def _longitude_for(radius: float, view: "CurveView3D", center: Point,
+                   max_longitude: int = 512) -> int:
+    return calc_sphere_longitudes(max(radius, 1e-9), _pixels_per_world(view, center),
+                                  max_longitude=max_longitude)
+
+
+def hyperboloid_mesh(center: Point, radii: Point, view: "CurveView3D", *,
+                     axis: int = 2, sheets: int = 1,
+                     bounds_min: Point = (-1.0, -1.0, -1.0),
+                     bounds_max: Point = (1.0, 1.0, 1.0),
+                     longitude: int | None = None,
+                     max_longitude: int = 512) -> SurfaceMesh:
+    """Analytic one-/two-sheet hyperboloid around ``axis`` (GGB quadric path)."""
+    a, b, c = (float(v) for v in radii)
+    if a <= 0.0 or b <= 0.0 or c <= 0.0:
+        raise ValueError("radii must be positive")
+    if sheets not in (1, 2):
+        raise ValueError("sheets must be 1 or 2")
+    basis = _basis(axis)
+    cx = (float(center[0]), float(center[1]), float(center[2]))
+    w_min, w_max = _local_bounds(bounds_min, bounds_max, cx, basis[2])
+    w_max_abs = max(abs(w_min), abs(w_max), 1e-9)
+    if sheets == 1:
+        s_max = max(0.25, math.asinh(w_max_abs / c))
+        radial = max(a, b) * math.cosh(s_max)
+        long = longitude or _longitude_for(radial, view, cx, max_longitude)
+        long = max(8, min(int(long), max_longitude))
+        rows = max(8, min(128, long // 2 + 1))
+        cols = long + 1
+
+        def fn(i: int, j: int):
+            s = -s_max + 2.0 * s_max * i / (rows - 1)
+            th = 2.0 * math.pi * j / long
+            u, v, w = a * math.cosh(s) * math.cos(th), b * math.cosh(s) * math.sin(th), c * math.sinh(s)
+            grad = (2.0 * u / (a * a), 2.0 * v / (b * b), -2.0 * w / (c * c))
+            return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+    else:
+        s_max = max(0.0, math.acosh(max(1.0, w_max_abs / c))) if w_max_abs >= c else 0.5
+        s_max = max(1.0, s_max)
+        radial = max(a, b) * math.sinh(s_max)
+        long = longitude or _longitude_for(max(radial, c), view, cx, max_longitude)
+        long = max(8, min(int(long), max_longitude))
+        rows_per_sheet = max(8, min(64, long // 2 + 1))
+        cols = long + 1
+
+        def fn(i: int, j: int):
+            sheet = 0 if i < rows_per_sheet else 1
+            local_i = i if sheet == 0 else i - rows_per_sheet
+            s = s_max * local_i / (rows_per_sheet - 1)
+            th = 2.0 * math.pi * j / long
+            u, v = a * math.sinh(s) * math.cos(th), b * math.sinh(s) * math.sin(th)
+            w = (1.0 if sheet == 0 else -1.0) * c * math.cosh(s)
+            grad = (2.0 * u / (a * a), 2.0 * v / (b * b), -2.0 * w / (c * c))
+            return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+        # replace the two disjoint sheets with separate grid indices
+        positions0: list[Point] = []
+        normals0: list[Point] = []
+        indices0: list[int] = []
+        for sheet in (0, 1):
+            base = len(positions0)
+            for ii in range(rows_per_sheet):
+                s = s_max * ii / (rows_per_sheet - 1)
+                for j in range(cols):
+                    th = 2.0 * math.pi * j / long
+                    u, v = a * math.sinh(s) * math.cos(th), b * math.sinh(s) * math.sin(th)
+                    w = (1.0 if sheet == 0 else -1.0) * c * math.cosh(s)
+                    grad = (2.0 * u / (a * a), 2.0 * v / (b * b), -2.0 * w / (c * c))
+                    positions0.append(_math_point(cx, basis, u, v, w))
+                    normals0.append(_math_normal(basis, *grad))
+            for i in range(rows_per_sheet - 1):
+                for j in range(long):
+                    p0 = base + i * cols + j
+                    p1 = p0 + 1
+                    p2 = p0 + cols
+                    p3 = p2 + 1
+                    indices0.extend((p0, p1, p3, p0, p3, p2))
+        return _surface_from_grid(positions0, normals0, indices0)
+    return _grid(rows, cols, fn)
+
+
+def cone_mesh(center: Point, radii: Point, view: "CurveView3D", *,
+              axis: int = 2,
+              bounds_min: Point = (-1.0, -1.0, -1.0),
+              bounds_max: Point = (1.0, 1.0, 1.0),
+              longitude: int | None = None,
+              max_longitude: int = 512) -> SurfaceMesh:
+    a, b, c = (float(v) for v in radii)
+    if a <= 0.0 or b <= 0.0 or c <= 0.0:
+        raise ValueError("radii must be positive")
+    basis = _basis(axis)
+    cx = (float(center[0]), float(center[1]), float(center[2]))
+    w_min, w_max = _local_bounds(bounds_min, bounds_max, cx, basis[2])
+    s_max = max(0.25, max(abs(w_min), abs(w_max)) / c)
+    long = longitude or _longitude_for(max(a, b) * s_max, view, cx, max_longitude)
+    long = max(8, min(int(long), max_longitude))
+    rows = max(8, min(128, long // 2 + 1))
+    cols = long + 1
+
+    def fn(i: int, j: int):
+        s = -s_max + 2.0 * s_max * i / (rows - 1)
+        th = 2.0 * math.pi * j / long
+        u, v, w = a * s * math.cos(th), b * s * math.sin(th), c * s
+        grad = (2.0 * u / (a * a), 2.0 * v / (b * b), -2.0 * w / (c * c))
+        return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+    return _grid(rows, cols, fn)
+
+
+def paraboloid_mesh(center: Point, radii: tuple[float, float], view: "CurveView3D", *,
+                    axis: int = 2, coeff_u: float = 1.0, coeff_v: float = 1.0,
+                    bounds_min: Point = (-1.0, -1.0, -1.0),
+                    bounds_max: Point = (1.0, 1.0, 1.0),
+                    longitude: int | None = None,
+                    max_longitude: int = 256) -> SurfaceMesh:
+    """Canonical w = coeff_u*u^2/a^2 + coeff_v*v^2/b^2 (elliptic or hyperbolic)."""
+    a, b = (float(v) for v in radii)
+    if a <= 0.0 or b <= 0.0:
+        raise ValueError("radii must be positive")
+    basis = _basis(axis)
+    cx = (float(center[0]), float(center[1]), float(center[2]))
+    u0, u1 = _local_bounds(bounds_min, bounds_max, cx, basis[0])
+    v0, v1 = _local_bounds(bounds_min, bounds_max, cx, basis[1])
+    if u1 <= u0 or v1 <= v0:
+        raise ValueError("invalid bounds")
+    long = longitude or _longitude_for(max(abs(u0), abs(u1), abs(v0), abs(v1)),
+                                       view, cx, max_longitude)
+    long = max(8, min(int(long), max_longitude))
+    nu = max(8, min(96, long // 2 + 1))
+    nv = max(8, min(96, long // 2 + 1))
+
+    def fn(i: int, j: int):
+        u = u0 + (u1 - u0) * i / (nu - 1)
+        v = v0 + (v1 - v0) * j / (nv - 1)
+        w = coeff_u * (u * u) / (a * a) + coeff_v * (v * v) / (b * b)
+        grad = (2.0 * coeff_u * u / (a * a), 2.0 * coeff_v * v / (b * b), -1.0)
+        return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+    return _grid(nu, nv, fn)
+
+
+def cylinder_mesh(center: Point, radii: Point, view: "CurveView3D", *,
+                  axis: int = 2, hyperbolic: bool = False, sign: float = 1.0,
+                  bounds_min: Point = (-1.0, -1.0, -1.0),
+                  bounds_max: Point = (1.0, 1.0, 1.0),
+                  longitude: int | None = None,
+                  max_longitude: int = 512) -> SurfaceMesh:
+    a, b, c = (float(v) for v in radii)
+    if a <= 0.0 or b <= 0.0 or c <= 0.0:
+        raise ValueError("radii must be positive")
+    basis = _basis(axis)
+    cx = (float(center[0]), float(center[1]), float(center[2]))
+    w0, w1 = _local_bounds(bounds_min, bounds_max, cx, basis[2])
+    if w1 <= w0:
+        raise ValueError("invalid bounds")
+    if not hyperbolic:
+        long = longitude or _longitude_for(max(a, b), view, cx, max_longitude)
+        long = max(8, min(int(long), max_longitude))
+        rows = 3
+        cols = long + 1
+
+        def fn(i: int, j: int):
+            th = 2.0 * math.pi * j / long
+            u, v = a * math.cos(th), b * math.sin(th)
+            w = w0 + (w1 - w0) * i / (rows - 1)
+            grad = (u / (a * a), v / (b * b), 0.0)
+            return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+        return _grid(rows, cols, fn)
+    u0, u1 = _local_bounds(bounds_min, bounds_max, cx, basis[0])
+    v0, v1 = _local_bounds(bounds_min, bounds_max, cx, basis[1])
+    s_max = max(0.25, math.acosh(max(1.0, max(abs(u0), abs(u1)) / a)),
+                math.asinh(max(abs(v0), abs(v1)) / b))
+    long = longitude or _longitude_for(max(a, b) * math.cosh(s_max), view, cx, max_longitude)
+    long = max(8, min(int(long), max_longitude))
+    rows = max(8, min(96, long // 2 + 1))
+    cols = long + 1
+    # Rebuild cleanly: two branches, rows s, 2 w levels.
+    # Each branch is a ruled surface parameterised by (s, w).
+    positions = []
+    normals = []
+    indices = []
+    for sigma in (1.0, -1.0):
+        base = len(positions)
+        for i in range(rows):
+            s = -s_max + 2.0 * s_max * i / (rows - 1)
+            for w in (w0, w1):
+                if sign >= 0:
+                    u = sigma * a * math.cosh(s)
+                    v = b * math.sinh(s)
+                else:
+                    u = a * math.sinh(s)
+                    v = sigma * b * math.cosh(s)
+                grad = (sign * 2.0 * u / (a * a), -sign * 2.0 * v / (b * b), 0.0)
+                positions.append(_math_point(cx, basis, u, v, w))
+                normals.append(_math_normal(basis, *grad))
+        for i in range(rows - 1):
+            a00 = base + i * 2
+            a01 = a00 + 1
+            b00 = a00 + 2
+            b01 = b00 + 1
+            indices.extend((a00, a01, b01, a00, b01, b00))
+    return _surface_from_grid(positions, normals, indices)
+
+
+def parabolic_cylinder_mesh(center: Point, radii: tuple[float, float], view: "CurveView3D", *,
+                            axis: int = 2, coeff_u: float = 1.0,
+                            bounds_min: Point = (-1.0, -1.0, -1.0),
+                            bounds_max: Point = (1.0, 1.0, 1.0),
+                            longitude: int | None = None,
+                            max_longitude: int = 256) -> SurfaceMesh:
+    """Canonical w = coeff_u*u^2/a^2, extruded along v (free axis)."""
+    a, b = (float(v) for v in radii)
+    if a <= 0.0 or b <= 0.0:
+        raise ValueError("radii must be positive")
+    basis = _basis(axis)
+    cx = (float(center[0]), float(center[1]), float(center[2]))
+    u0, u1 = _local_bounds(bounds_min, bounds_max, cx, basis[0])
+    v0, v1 = _local_bounds(bounds_min, bounds_max, cx, basis[1])
+    long = longitude or _longitude_for(max(abs(u0), abs(u1), abs(v0), abs(v1)),
+                                       view, cx, max_longitude)
+    long = max(8, min(int(long), max_longitude))
+    nu = max(8, min(96, long // 2 + 1))
+
+    def fn(i: int, j: int):
+        u = u0 + (u1 - u0) * i / (nu - 1)
+        v = v0 + (v1 - v0) * j
+        w = coeff_u * u * u / (a * a)
+        grad = (2.0 * coeff_u * u / (a * a), 0.0, -1.0)
+        return _math_point(cx, basis, u, v, w), _math_normal(basis, *grad)
+    return _grid(nu, 2, fn)
