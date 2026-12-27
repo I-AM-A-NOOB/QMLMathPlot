@@ -14,12 +14,12 @@ from qmlmathplot3d import (
 )
 
 
-def test_axis_meshes_are_lines_and_tick_bands_stay_on_the_axis() -> None:
+def test_axis_meshes_are_lines_and_ticks_are_perpendicular_marks() -> None:
     meshes = axes_meshes(3.0)
     assert set(meshes) == {"x", "y", "z"}
     x_axis = meshes["x"]
     assert x_axis.vertex_count > 0
-    # No perpendicular tick bars: the x-axis tube stays thin in y/z.
+    # The x-axis tube stays thin in y/z.
     assert x_axis.bounds_min[1] > -0.013 and x_axis.bounds_max[1] < 0.013
     assert x_axis.bounds_min[2] > -0.012 and x_axis.bounds_max[2] < 0.012
 
@@ -27,11 +27,16 @@ def test_axis_meshes_are_lines_and_tick_bands_stay_on_the_axis() -> None:
     assert set(ticks) == {"x", "y", "z"}
     x_ticks = ticks["x"]
     assert x_ticks.vertex_count > 0
-    assert x_ticks.bounds_min[0] == pytest.approx(-3.0)
-    assert x_ticks.bounds_max[0] == pytest.approx(3.0)
-    # Tick bands are along the axis, not perpendicular bars.
-    assert x_ticks.bounds_max[1] < 0.02
-    assert x_ticks.bounds_min[2] > -0.016
+    # Matplotlib-style marks are centered on each axis tick and extend perpendicular.
+    assert x_ticks.bounds_min[0] == pytest.approx(-3.0, abs=0.03)
+    assert x_ticks.bounds_max[0] == pytest.approx(3.0, abs=0.03)
+    assert x_ticks.bounds_max[1] > 0.05
+    assert x_ticks.bounds_min[1] < -0.05
+    assert x_ticks.bounds_min[2] > -0.015 and x_ticks.bounds_max[2] < 0.015
+    y_ticks = ticks["y"]
+    assert y_ticks.bounds_max[0] > 0.05 and y_ticks.bounds_min[0] < -0.05
+    z_ticks = ticks["z"]
+    assert z_ticks.bounds_max[0] > 0.05 and z_ticks.bounds_min[0] < -0.05
 
 
 def test_grid_is_a_z_zero_plane_of_bars() -> None:
@@ -46,14 +51,14 @@ def test_grid_is_a_z_zero_plane_of_bars() -> None:
 def test_labels_are_mapped_from_z_up_math_to_y_up_scene() -> None:
     labels = axes_labels(3.0)
     by_text = {str(label["text"]): label for label in labels}
-    assert {"X", "Y", "Z", "0"} <= set(by_text)
+    assert {"x", "y", "z", "0"} <= set(by_text)
     # Math +Y maps to scene -Z; math +Z maps to scene +Y.
-    assert by_text["Y"]["sx"] == pytest.approx(0.0)
-    assert by_text["Y"]["sy"] == pytest.approx(0.0)
-    assert float(by_text["Y"]["sz"]) < 0.0
-    assert by_text["Z"]["sx"] == pytest.approx(0.0)
-    assert float(by_text["Z"]["sy"]) > 0.0
-    assert by_text["Z"]["sz"] == pytest.approx(0.0)
+    assert by_text["y"]["sx"] == pytest.approx(0.0)
+    assert by_text["y"]["sy"] == pytest.approx(0.0)
+    assert float(by_text["y"]["sz"]) < 0.0
+    assert by_text["z"]["sx"] == pytest.approx(0.0)
+    assert float(by_text["z"]["sy"]) > 0.0
+    assert by_text["z"]["sz"] == pytest.approx(0.0)
 
 
 def test_bar_mesh_rejects_bad_parameters() -> None:
@@ -114,4 +119,13 @@ def test_tick_labels_carry_axis_metadata_for_screen_normal_offset():
     assert ticks
     assert {entry["axis"] for entry in ticks} == {"x", "y", "z"}
     assert any(entry["kind"] == "origin" and entry["text"] == "0" for entry in labels)
-    assert any(entry["kind"] == "axis" and entry["text"] == "X" for entry in labels)
+    assert any(entry["kind"] == "axis" and entry["text"] == "x" for entry in labels)
+
+
+def test_axis_labels_use_a_single_matplotlib_style_colour() -> None:
+    labels = axes_labels(2.0, step=1.0, text_color="#123456", tick_color="#654321")
+    axes = [entry for entry in labels if entry["kind"] == "axis"]
+    ticks = [entry for entry in labels if entry["kind"] in ("tick", "origin")]
+    assert axes and all(entry["color"] == "#123456" for entry in axes)
+    assert ticks and all(entry["color"] == "#654321" for entry in ticks)
+    assert {entry["text"] for entry in axes} == {"x", "y", "z"}

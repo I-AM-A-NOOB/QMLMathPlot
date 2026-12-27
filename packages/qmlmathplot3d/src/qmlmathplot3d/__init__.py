@@ -7,6 +7,7 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
+from . import themes
 from .axes import (
     axes_labels,
     axes_meshes,
@@ -41,7 +42,7 @@ from .quadrics import (
 )
 from .surface import AdaptiveSurfaceBuilder, SurfaceMesh, adaptive_surface, regular_surface
 
-__all__ = ["__version__", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
+__all__ = ["__version__", "themes", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
            "clip_mesh",
     "regular_surface", "implicit_resolution", "implicit_surface",
            "calc_arc_longitudes", "circle_operations", "ellipse_operations",

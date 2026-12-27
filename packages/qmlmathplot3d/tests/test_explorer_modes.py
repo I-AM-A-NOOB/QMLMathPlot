@@ -250,3 +250,35 @@ def test_hyperbola_and_parabola_modes_build_tubes() -> None:
         assert explorer.error == ""
         assert geometry.mesh is not None
         assert geometry.mesh.triangle_count > 0
+
+
+def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.rebuild()
+    assert explorer.theme == "default"
+    assert explorer.backgroundColor.lower() in ("white", "#ffffff")
+    assert explorer.gridVisible is True, "GGB z=0 grid plane remains the default"
+    assert explorer.objectColor == "#1f77b4"
+    default_layout = explorer._layout
+    assert default_layout is not None
+
+    explorer.setTheme("dark_background")
+    assert explorer.theme == "dark_background"
+    assert explorer.backgroundColor == "black"
+    assert explorer.textColor == "white"
+    assert explorer.axisColor == "white"
+    assert explorer.gridVisible is True
+    assert explorer._layout is not default_layout
+    assert any(label["color"] == "white" for label in explorer.labels)
+
+    explorer.setTheme("ggplot")
+    assert explorer.backgroundColor == "#E5E5E5"
+    assert explorer.axisColor == "white"
+    assert explorer.gridColor == "white"
+    assert explorer.objectColor == "#E24A33"
+
+    with pytest.raises(KeyError):
+        explorer.setTheme("no-such-theme")
+    assert explorer.theme == "ggplot", "a failed lookup must keep the current theme"

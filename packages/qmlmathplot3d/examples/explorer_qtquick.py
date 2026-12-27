@@ -40,6 +40,7 @@ from qmlmathplot3d import (
     paraboloid_mesh,
     plot_curve3d,
     regular_surface,
+    themes,
     tube_mesh,
 )
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
@@ -125,6 +126,8 @@ class SurfaceExplorer(QObject):
     rangeChanged = Signal()
     labelsChanged = Signal()
     cameraDistanceChanged = Signal()
+    themeChanged = Signal()
+    styleChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
@@ -137,6 +140,9 @@ class SurfaceExplorer(QObject):
         self._axis_geometries = axis_geometries or {}
         self._tick_geometries = tick_geometries or {}
         self._labels: list[dict[str, object]] = []
+        self._theme = "default"
+        self._style: dict[str, object] = themes.defaults()
+        self._style.update(themes.resolve("default"))
         self._extent = 0.0
         self._step = 0.0
         self._camera_distance = 9.0
@@ -237,6 +243,105 @@ class SurfaceExplorer(QObject):
     @Property(float, notify=cameraDistanceChanged)
     def cameraDistance(self) -> float:
         return self._camera_distance
+
+    # ------------------------------------------------------------------ themes
+    @Property(str, notify=themeChanged)
+    def theme(self) -> str:
+        return self._theme
+
+    @theme.setter
+    def theme(self, name: str) -> None:
+        self.setTheme(name)
+
+    @Property("QVariant", notify=themeChanged)
+    def availableThemes(self) -> list[str]:
+        return themes.names()
+
+    @Slot(str)
+    def setTheme(self, name: str) -> None:
+        """Apply a Matplotlib style sheet from :mod:`qmlmathplot3d.themes`."""
+        resolved = themes.resolve(name)  # raises KeyError before changing state
+        style = themes.defaults()
+        style.update(resolved)
+        self._style = style
+        changed = name != self._theme
+        self._theme = name
+        if changed:
+            self.themeChanged.emit()
+        self.styleChanged.emit()
+        # Widths and tick lengths feed the meshes; colours feed QML bindings.
+        self._layout = None
+        if self._mesh is not None:
+            self._update_axes(self._mesh)
+
+    def _style_value(self, key: str) -> object:
+        return self._style.get(key, themes.DEFAULT_STYLE.get(key))
+
+    @Property(str, notify=styleChanged)
+    def backgroundColor(self) -> str:
+        return str(self._style_value("background"))
+
+    @Property(bool, notify=styleChanged)
+    def gridVisible(self) -> bool:
+        return bool(self._style_value("grid"))
+
+    @Property(str, notify=styleChanged)
+    def gridColor(self) -> str:
+        return str(self._style_value("grid_color"))
+
+    @Property(float, notify=styleChanged)
+    def gridAlpha(self) -> float:
+        return float(self._style_value("grid_alpha"))
+
+    @Property(float, notify=styleChanged)
+    def gridWidth(self) -> float:
+        return float(self._style_value("grid_width"))
+
+    @Property(str, notify=styleChanged)
+    def axisColor(self) -> str:
+        return str(self._style_value("axis_color"))
+
+    @Property(float, notify=styleChanged)
+    def axisWidth(self) -> float:
+        return float(self._style_value("axis_width"))
+
+    @Property(str, notify=styleChanged)
+    def tickColor(self) -> str:
+        return str(self._style_value("tick_color"))
+
+    @Property(float, notify=styleChanged)
+    def tickWidth(self) -> float:
+        return float(self._style_value("tick_width"))
+
+    @Property(float, notify=styleChanged)
+    def tickLength(self) -> float:
+        return float(self._style_value("tick_length"))
+
+    @Property(str, notify=styleChanged)
+    def textColor(self) -> str:
+        return str(self._style_value("text_color"))
+
+    @Property(float, notify=styleChanged)
+    def fontPixelSize(self) -> float:
+        return float(self._style_value("font_size"))
+
+    @Property(float, notify=styleChanged)
+    def tickFontSize(self) -> float:
+        return float(self._style_value("tick_font_size"))
+
+    @Property(float, notify=styleChanged)
+    def lineWidth(self) -> float:
+        return float(self._style_value("line_width"))
+
+    @Property("QVariant", notify=styleChanged)
+    def colorCycle(self) -> list[str]:
+        cycle = self._style_value("color_cycle")
+        return list(cycle) if isinstance(cycle, list) else []
+
+    @Property(str, notify=styleChanged)
+    def objectColor(self) -> str:
+        cycle = self.colorCycle
+        return cycle[0] if cycle else "#1f77b4"
 
     @Slot(float, float, float, float, float, bool)
     def setCamera(self, yaw: float, pitch: float, distance: float,
@@ -513,27 +618,27 @@ class SurfaceExplorer(QObject):
             else:
                 operations = plot_curve3d(fn, t_range, view)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
         elif self._mode == "hyperbola":
             view = self._camera_view()
             operations = hyperbola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                               semi_a, semi_b, view,
                                               bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
         elif self._mode == "parabola":
             view = self._camera_view()
             operations = parabola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                              parabola_p, view,
                                              bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=3.0, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the
@@ -590,10 +695,12 @@ class SurfaceExplorer(QObject):
         world_per_pixel = (2.0 * self._view_distance
                            * math.tan(math.radians(45.0) * 0.5)
                            / max(1.0, self._view_height))
-        axis_radius = world_per_pixel * 1.25
-        tick_radius = world_per_pixel * 1.75
-        tick_length = world_per_pixel * 10.0
-        grid_radius = world_per_pixel * 0.45
+        # Matplotlib-like thin neutral axes and short perpendicular tick marks, while
+        # keeping GGB's zero-centred three axes and z=0 grid plane.
+        axis_radius = world_per_pixel * max(0.55, self.axisWidth * 0.5)
+        tick_radius = world_per_pixel * max(0.45, self.tickWidth * 0.5)
+        tick_length = world_per_pixel * max(2.0, self.tickLength)
+        grid_radius = world_per_pixel * max(0.35, self.gridWidth * 0.5)
         center = (tx, ty, tz)
         layout = (extents, step, center, axis_radius, tick_radius, tick_length, grid_radius)
         if layout != self._layout:
@@ -610,7 +717,10 @@ class SurfaceExplorer(QObject):
                 geometry.set_mesh(axes[name])
             for name, geometry in self._tick_geometries.items():
                 geometry.set_mesh(ticks[name])
-            self._labels = axes_labels(extents, step=step, center=center)
+            self._labels = axes_labels(
+                extents, step=step, center=center,
+                text_color=self.textColor, tick_color=self.tickColor,
+            )
             self.rangeChanged.emit()
             self.labelsChanged.emit()
 

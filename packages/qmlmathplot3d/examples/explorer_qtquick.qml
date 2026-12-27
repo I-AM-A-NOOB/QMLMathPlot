@@ -13,6 +13,7 @@ ApplicationWindow {
     height: 800
     visible: true
     title: "QMLMathPlot3D — adaptive surface explorer"
+    color: explorer.backgroundColor
 
     readonly property var surfaceSamples: [
         "sin(x) * cos(y)",
@@ -202,6 +203,18 @@ ApplicationWindow {
     header: ToolBar {
         RowLayout {
             anchors.fill: parent
+            Label { text: "theme" }
+            ComboBox {
+                id: themeBox
+                objectName: "themeBox"
+                model: explorer.availableThemes
+                currentIndex: Math.max(0, explorer.availableThemes.indexOf(explorer.theme))
+                Layout.preferredWidth: 150
+                onActivated: {
+                    explorer.setTheme(currentText);
+                    window.updateStatus();
+                }
+            }
             ComboBox {
                 id: modeBox
                 objectName: "modeBox"
@@ -315,7 +328,7 @@ ApplicationWindow {
                 onWidthChanged: cameraMoved()
                 onHeightChanged: cameraMoved()
                 environment: SceneEnvironment {
-                    clearColor: "#20242a"
+                    clearColor: explorer.backgroundColor
                     backgroundMode: SceneEnvironment.Color
                     antialiasingMode: SceneEnvironment.MSAA
                     antialiasingQuality: SceneEnvironment.High
@@ -345,8 +358,10 @@ ApplicationWindow {
                 }
                 Model {
                     geometry: backendGridGeometry
+                    visible: explorer.gridVisible
                     materials: PrincipledMaterial {
-                        baseColor: "#4a5568"
+                        baseColor: explorer.gridColor
+                        opacity: explorer.gridAlpha
                         roughness: 1.0
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -356,7 +371,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisXTicksGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#ffb4a6"
+                        baseColor: explorer.tickColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -365,7 +380,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisYTicksGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#b8e6ba"
+                        baseColor: explorer.tickColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -374,7 +389,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisZTicksGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#b6dcf7"
+                        baseColor: explorer.tickColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -383,7 +398,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisXGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#e06c5a"
+                        baseColor: explorer.axisColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -392,7 +407,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisYGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#6fbf73"
+                        baseColor: explorer.axisColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -401,7 +416,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendAxisZGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#5aa9e6"
+                        baseColor: explorer.axisColor
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -410,7 +425,7 @@ ApplicationWindow {
                 Model {
                     geometry: backendGeometry
                     materials: PrincipledMaterial {
-                        baseColor: "#48a9c5"
+                        baseColor: explorer.objectColor
                         roughness: 0.6
                     }
                 }
@@ -477,7 +492,8 @@ ApplicationWindow {
                         required property var modelData
                         text: modelData.text
                         color: modelData.color
-                        font.pixelSize: 11
+                        font.pixelSize: modelData.kind === "tick" || modelData.kind === "origin"
+                            ? explorer.tickFontSize : explorer.fontPixelSize
                         readonly property real axisEps: Math.max(1e-6, explorer.range * 0.04)
                         property var axisVector: modelData.axis === "x" ? Qt.vector3d(1, 0, 0)
                                                : modelData.axis === "y" ? Qt.vector3d(0, 0, -1)

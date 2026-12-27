@@ -225,14 +225,32 @@ keep the fallback `±2π`); it uses 16 tube sides.
 
 ## Axes, grid and labels
 
-`qmlmathplot3d.axes` builds z-up math tube meshes for X/Y/Z axes, a z=0 grid, light tick
-bands **along** the axes (`axis_ticks_meshes`, larger-radius tubes that replace the axis
-surface locally), and projection-label dicts.  Perpendicular tick bars were removed: they
-lay in the grid plane and caused coplanar z-fighting with grid lines and at the origin.
+`qmlmathplot3d.axes` builds z-up math tube meshes for the three zero-centred axes, a z=0
+grid plane and short perpendicular tick marks (`axis_ticks_meshes`), plus projection-label
+dicts.  The layout stays GeoGebra's (axes through the origin, grid plane at z=0); only the
+appearance follows Matplotlib: one neutral `axis_color`, thin strokes, perpendicular ticks,
+lower-case `x`/`y`/`z` labels and neutral text colours.  The earlier GGB-style bright tick
+bands along the axes were replaced; the perpendicular marks are centered on the axis and
+short enough that they read as Matplotlib ticks without the old z-fighting bars.
 The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects labels with
 `View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
+
+## Themes (Matplotlib style sheets)
+
+`qmlmathplot3d.themes` mirrors the 2-D package's theme resolver (without depending on it):
+`names()`, `raw()`, `resolve()`, `defaults()`.  Matplotlib's own `.mplstyle` sheets are
+vendored under `qmlmathplot3d/themes/` with `LICENSE.matplotlib`; mapping covers background,
+grid plane (`axes.grid`), grid/axis/tick colours and widths, tick length, text/font sizes,
+line width and `axes.prop_cycle`.  The built-in `default` sheet resolves with `grid=True`
+so the GGB z=0 plane stays visible by default; other sheets can hide it via `axes.grid`.
+`SurfaceExplorer` exposes camelCase style properties (`backgroundColor`, `gridVisible`,
+`gridColor`, `axisColor`, `tickColor`, `textColor`, `fontPixelSize`, `objectColor`, …),
+`theme`/`setTheme()`, `availableThemes`, and a toolbar picker; changing a theme rebuilds
+axis/tick/label geometry for widths and updates QML material colours through `styleChanged`.
+The QML scene has no per-axis X/Y/Z colours anymore: all axes use `axisColor` and all ticks
+`tickColor`.
 
 Axes/grid/labels and the surface x/y range are **camera-derived**.  GeoGebra's
 `SurfaceParameter.initBorder` treats `GeoFunctionNVar` as borderless: when its parameter
@@ -353,9 +371,8 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   longitude rule and analytic sphere/ellipsoid meshes.  The explorer's implicit mode
   recognises an axis-aligned ellipsoid/sphere in the host-side SymPy parser and chooses
   the analytic mesh; other quadrics still fall back to Marching Cubes.
-- **Remaining GGB quadric special cases** to port when needed: hyperboloid one/two sheets,
-  paraboloid / hyperbolic paraboloid, cone, cylinder, plus their partial-visibility angle
-  clipping.  Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
+- **Remaining GGB quadric special cases** to port when needed: partial-visibility angle
+  clipping. Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
 - **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
   adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.
 
