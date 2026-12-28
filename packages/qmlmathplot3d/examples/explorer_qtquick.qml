@@ -468,12 +468,15 @@ ApplicationWindow {
                 Model {
                     geometry: backendWireGeometry
                     visible: explorer.wireframeVisible
-                    materials: PrincipledMaterial {
-                        baseColor: explorer.wireColor
-                        opacity: explorer.wireOpacity
-                        roughness: 1.0
-                        metalness: 0.0
-                        cullMode: Material.NoCulling
+                    materials: CustomMaterial {
+                        shadingMode: CustomMaterial.Unshaded
+                        property color tint: explorer.wireColor
+                        property real alpha: explorer.wireOpacity
+                        property real depthBias: 0.0005
+                        vertexShader: "wire.vert"
+                        fragmentShader: "wire.frag"
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.OneMinusSrcAlpha
                     }
                 }
             }
