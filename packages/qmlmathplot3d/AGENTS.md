@@ -193,8 +193,8 @@ refinement, edge-count watertightness, pack bounds, invalid inputs),
 `examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels) and
 `examples/explorer_qtquick.py` (interactive controls, orbit/zoom, expression rebuild,
 1350x1080 probe with ~26k non-bg pixels). The first slice is pure Python and single-threaded;
-generate meshes on a worker and chunk before using large domains. 3D curve width remains open; implicit marching cubes are implemented in
-`implicit.py` and exposed in the explorer's implicit mode.
+generate meshes on a worker and chunk before using large domains. Implicit marching cubes
+are implemented in `implicit.py` and exposed in the explorer's implicit mode.
 
 ## Implicit surface (implemented)
 
@@ -230,8 +230,8 @@ width; `tube_mesh()` builds a camera-width-aware radial tube (parallel-transport
 outward winding) as a `SurfaceMesh`, so the existing `SurfaceGeometry`/`QQuick3DGeometry`
 upload path renders it.  The explorer's `curve (t -> x,y,z)` mode resamples/rebuilds the
 tube on zoom/resize (GGB `DrawCurve3D.updateForView`), while rotation keeps the uploaded
-mesh.  For open demo curves the t range follows the visible clipping box (bounded curves
-keep the fallback `±2π`); it uses 16 tube sides.
+mesh.  For open demo curves the explorer's t range is clamped to the bounded fallback
+`±2π`; the full-quality tube uses 8 sides (live preview 6).
 
 ## Axes, grid and labels
 
@@ -369,18 +369,19 @@ region at every zoom; zooming changes the sampled function detail, not the scree
 GGB's 3D view classifies quadratic objects before choosing a plotter:
 
 - **Conics** (`GeoConic3D` -> `DrawConic3D`): circle / ellipse / hyperbola / parabola.
-  Circles use `PlotterBrush.calcArcLongitudesNeeded` (`8..1024` segments) and, when the
-  circle is only partly visible, draw the visible angular arc.  Our `curves.py` ports the
-  longitude formula (`calc_arc_longitudes`) and `circle_operations` / `ellipse_operations`.
-  The explorer clips the resulting world path with `clip_operations` to the visible
+  Circles use `PlotterBrush.calcArcLongitudesNeeded` and, when the circle is only partly
+  visible, draw the visible angular arc.  Our `curves.py` ports the longitude formula
+  (`calc_arc_longitudes`) capped at GGB's shader-backend `CURVE_LONGITUDE_MAX = 64`, and
+  `circle_operations` / `ellipse_operations`; hyperbola/parabola use GGB's 64 samples.  The
+  explorer clips the resulting world path with `clip_operations` to the visible
   clipping-cube range, like GGB's global clip planes.
 - **Quadrics** (`GeoQuadric3D` -> `DrawQuadric3D`): sphere, ellipsoid, hyperboloids,
-  paraboloids, cone, cylinder, planes.  Sphere/ellipsoid use analytic longitude/latitude
-  meshes with `PlotterSurface.calcSphereLongitudesNeeded` (`8..1024`), so they stay round
-  under zoom instead of showing Marching-Cubes facets.  Our `quadrics.py` ports that
-  longitude rule and analytic sphere/ellipsoid meshes.  The explorer's implicit mode
-  recognises an axis-aligned ellipsoid/sphere in the host-side SymPy parser and chooses
-  the analytic mesh; other quadrics still fall back to Marching Cubes.
+  paraboloids, cone, cylinder, planes.  Sphere/ellipsoid use analytic longitude/latitude meshes with
+  `PlotterSurface.calcSphereLongitudesNeeded`, so they stay round under zoom instead of
+  showing Marching-Cubes facets.  Our `quadrics.py` ports that longitude rule, analytic
+  sphere/ellipsoid meshes and the other axis-aligned analytic quadrics; the explorer's
+  implicit mode classifies them in the host-side SymPy parser.  Rotated quadrics still
+  fall back to Marching Cubes.
 - **Sphere partial visibility**: `sphere_mesh(..., bounds_min=..., bounds_max=...)` ports
   GGB `DrawQuadric3D.checkSphereVisible` + `PlotterSurface.drawSphere` windowing. The
   explorer routes equal-radius ellipsoids to `sphere_mesh` with the visible box; a sphere
