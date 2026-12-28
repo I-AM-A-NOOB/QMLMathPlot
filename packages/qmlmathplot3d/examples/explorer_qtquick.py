@@ -620,6 +620,7 @@ class SurfaceExplorer(QObject):
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
+        self._refresh_wireframe(live=False)
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
@@ -812,30 +813,53 @@ class SurfaceExplorer(QObject):
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
-        if self._wire_geometry is not None:
-            wire_mesh = None
-            if self._wireframe_visible:
-                if self._mode == "implicit" and self._quadric is not None:
-                    wire_mesh = wireframe_mesh(mesh)
-                elif self._mode == "surface":
-                    surface_wire = regular_surface(
-                        fn,
-                        x_range=(tx - ex, tx + ex),
-                        y_range=(ty - ey, ty + ey),
-                        resolution=24,
-                    )
-                    wire_mesh = wireframe_mesh(surface_wire)
-            self._wire_mesh = wire_mesh
-            self._wire_geometry.set_mesh(
-                wire_mesh if wire_mesh is not None
-                else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-            )
+        self._refresh_wireframe(live=live)
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
         self.errorChanged.emit()
         self.statsChanged.emit()
+
+    def _refresh_wireframe(self, *, live: bool) -> None:
+        """Rebuild the optional line overlay; offset along normals so a refined surface
+        cannot occlude coarse grid chords on convex regions (the plus-shape artifact)."""
+        if self._wire_geometry is None:
+            return
+        wire_mesh = None
+        if self._wireframe_visible:
+            world_per_pixel = (
+                2.0 * self._view_distance * math.tan(math.radians(45.0) * 0.5)
+                / max(1.0, self._view_height)
+            )
+            offset = 2.0 * world_per_pixel
+            if self._mode == "implicit" and self._quadric is not None and self._mesh is not None:
+                wire_mesh = wireframe_mesh(self._mesh, offset=offset, both_sides=True)
+            elif self._mode == "surface":
+                try:
+                    fn = self._callable_for_current()
+                except Exception:
+                    fn = None
+                if fn is not None:
+                    extents, _ = camera_axis_layout(
+                        self._view_distance, 45.0, int(self._view_width),
+                        int(self._view_height),
+                    )
+                    ex, ey, _ = extents
+                    tx, ty, _ = self._target
+                    resolution = 24 if live else 64
+                    surface_wire = regular_surface(
+                        fn,
+                        x_range=(tx - ex, tx + ex),
+                        y_range=(ty - ey, ty + ey),
+                        resolution=resolution,
+                    )
+                    wire_mesh = wireframe_mesh(surface_wire, offset=offset, both_sides=True)
+        self._wire_mesh = wire_mesh
+        self._wire_geometry.set_mesh(
+            wire_mesh if wire_mesh is not None
+            else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        )
 
     def _camera_view(self) -> CurveView3D:
         yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)

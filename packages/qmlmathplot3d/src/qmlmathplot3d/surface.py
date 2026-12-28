@@ -544,13 +544,19 @@ def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
     return node.level if node is not None else -1
 
 
-def wireframe_mesh(mesh: SurfaceMesh) -> SurfaceMesh:
+def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
+                   both_sides: bool = False) -> SurfaceMesh:
     """Return the unique edge lines of a triangle mesh as a Lines-primitive mesh.
 
     For paired triangles forming a quad (the analytic quadric parameter grids use
     ``(a, b, d, a, d, c)`` blocks) the shared diagonal is omitted, leaving the parameter
     rows/columns visible as Matplotlib's ``plot_surface(edgecolor=...)`` would show them.
     Unpaired triangles fall back to all three edges.  Shared edges are emitted once.
+
+    ``offset`` displaces the line vertices along the mesh normals.  With
+    ``both_sides=True`` both ``+offset`` and ``-offset`` copies are emitted: the front
+    overlay clears a refined surface's bulge on convex regions and the mirrored copy keeps
+    the grid visible when the camera is on the other side of a two-sided surface.
     """
     indices = mesh.indices
     n = len(indices)
@@ -593,5 +599,31 @@ def wireframe_mesh(mesh: SurfaceMesh) -> SurfaceMesh:
     while i + 2 < n:
         add_triangle(indices[i], indices[i + 1], indices[i + 2])
         i += 3
-    return SurfaceMesh(mesh.positions, mesh.normals, tuple(lines),
-                       mesh.bounds_min, mesh.bounds_max)
+    if offset == 0.0:
+        return SurfaceMesh(mesh.positions, mesh.normals, tuple(lines),
+                           mesh.bounds_min, mesh.bounds_max)
+    if offset < 0.0:
+        raise ValueError("offset must be non-negative")
+    copies = 2 if both_sides else 1
+    positions: list[Point] = []
+    normals: list[Point] = []
+    all_lines: list[int] = []
+    for copy in range(copies):
+        sign = 1.0 if copy == 0 else -1.0
+        base = len(positions)
+        for p, n in zip(mesh.positions, mesh.normals):
+            length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+            if length <= 1e-15:
+                nx, ny, nz = 0.0, 0.0, 0.0
+            else:
+                nx, ny, nz = n[0] / length, n[1] / length, n[2] / length
+            positions.append((p[0] + sign * offset * nx,
+                              p[1] + sign * offset * ny,
+                              p[2] + sign * offset * nz))
+            normals.append(n)
+        all_lines.extend(base + index for index in lines)
+    smin = (min(p[0] for p in positions), min(p[1] for p in positions),
+            min(p[2] for p in positions))
+    smax = (max(p[0] for p in positions), max(p[1] for p in positions),
+            max(p[2] for p in positions))
+    return SurfaceMesh(tuple(positions), tuple(normals), tuple(all_lines), smin, smax)

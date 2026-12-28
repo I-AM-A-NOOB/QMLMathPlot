@@ -264,11 +264,18 @@ keep all edges; shared edges deduped).  `SurfaceGeometry(primitive="lines")` sel
 `QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
 separate `wire_geometry` (`backendWireGeometry`) and populates it only while
 `wireframeVisible` is on: implicit mode uses the analytic quadric mesh, explicit surface
-mode builds a regular 24x24 visible-range grid (`regular_surface` + `wireframe_mesh`);
-other modes are empty.  QML exposes a `wireframe` checkbox in surface and implicit modes
-(`wireframeVisible`, default false); toggling rebuilds the geometry.  The overlay model uses
-`wireColor` (= theme text colour) at `wireOpacity` 0.55.  Screenshot check: sphere wireframe
-shows longitude/latitude lines without triangle diagonals.
+mode builds a regular visible-range grid (`regular_surface` 24x24 live / 64x64 at rest +
+`wireframe_mesh`); other modes are empty.  QML exposes a `wireframe` checkbox in surface
+and implicit modes (`wireframeVisible`, default false); toggling rebuilds the geometry.
+The overlay model uses `wireColor` (= theme text colour) at `wireOpacity` 0.55.
+`wireframe_mesh(..., offset=..., both_sides=True)` offsets line vertices along normals by
+~2 world-pixels and emits a mirrored copy: the rest surface is adaptive and its fine
+triangles bulge above coarse grid chords on hills, which previously occluded the wire
+except at vertices (the "plus-shape" artifact); the offset clears it and the mirrored copy
+keeps the grid visible from the other side of a two-sided surface.  `Model.depthBias`
+(-2/-100/+100) did not fix the artifact for line primitives.  Screenshot check: sphere and
+`sin(x)*cos(y)` wireframes show continuous rows/columns without triangle diagonals or
+plus shapes.
 
 `explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are
