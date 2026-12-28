@@ -325,6 +325,7 @@ def test_curve_explicit_parameter_interval_takes_precedence() -> None:
     geometry = _Geometry()
     explorer = module.SurfaceExplorer(geometry)
     explorer.setMode("curve")
+    assert explorer.curveTMin is None and explorer.curveTMax is None
     auto_mesh = geometry.mesh
     assert auto_mesh is not None
     # Default helix z = t/3 spans +-2pi/3 with the bounded auto window.

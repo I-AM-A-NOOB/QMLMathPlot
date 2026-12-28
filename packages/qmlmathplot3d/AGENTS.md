@@ -228,8 +228,11 @@ triangles, now t ∈ ±2π / 8 sides gives 4,384; hyperbola 24,128 → 2,048; pa
 
 The explorer's curve mode also accepts an explicit parameter interval (`t ∈ [min, max]`
 fields, `SurfaceExplorer.curveTMin`/`curveTMax` and `set_curve_range(lo, hi)`), mirroring
-GGB's `Curve(..., t, tmin, tmax)`: blank means the bounded auto window; one blank bound or
-`min >= max` is rejected without replacing the current mesh. The QML Draw/Enter path calls
+GGB's `Curve(..., t, tmin, tmax)`: the defaults are undefined (`None` in Python, rendered as
+an empty field with the `undefined` placeholder — QVariant None reaches QML as `undefined`,
+so compare against both null and undefined before `String(...)`); blank/undefined means the
+bounded auto window; one undefined bound or `min >= max` is rejected without replacing the
+current mesh. The QML Draw/Enter path calls
 `drawInput(expression, tMin, tMax)` so validation and rebuild happen once. `plot_curve3d`
 keeps its fixed `min_sample_points` and max-depth bisection budget for any explicit range,
 so an explicit interval does not reintroduce zoom-dependent triangle growth; the clipping

@@ -115,9 +115,15 @@ ApplicationWindow {
         log.text += text + "\n";
     }
 
+    function boundText(value) {
+        // QVariant None arrives in QML as undefined (not null); render it as an empty
+        // field so the placeholder marks the default instead of the literal "undefined".
+        return (value === null || value === undefined) ? "" : String(value);
+    }
+
     function draw() {
         // GGB Curve() always carries an explicit parameter interval; the two fields are
-        // optional in this demo (blank = bounded auto range).
+        // optional in this demo (undefined = bounded auto range).
         explorer.drawInput(expressionField.text, tMinField.text, tMaxField.text);
         window.updateStatus();
     }
@@ -264,8 +270,8 @@ ApplicationWindow {
                 objectName: "curveTMinField"
                 visible: explorer.mode === "curve"
                 Layout.preferredWidth: 72
-                placeholderText: "t min (auto)"
-                text: explorer.curveTMin === null ? "" : String(explorer.curveTMin)
+                placeholderText: "undefined"
+                text: window.boundText(explorer.curveTMin)
                 onAccepted: window.draw()
             }
             TextField {
@@ -273,8 +279,8 @@ ApplicationWindow {
                 objectName: "curveTMaxField"
                 visible: explorer.mode === "curve"
                 Layout.preferredWidth: 72
-                placeholderText: "t max (auto)"
-                text: explorer.curveTMax === null ? "" : String(explorer.curveTMax)
+                placeholderText: "undefined"
+                text: window.boundText(explorer.curveTMax)
                 onAccepted: window.draw()
             }
             Button { text: "Draw"; onClicked: window.draw() }
@@ -553,18 +559,21 @@ ApplicationWindow {
             }
 
             Rectangle {
+                objectName: "meshOverlay"
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 12
                 width: overlayText.implicitWidth + 16
                 height: overlayText.implicitHeight + 8
                 radius: 4
-                color: "#18000000"
-                border.color: "#60000000"
+                color: "#14000000"
+                border.width: 1
+                border.color: explorer.gridColor
                 Text {
                     id: overlayText
+                    objectName: "meshOverlayText"
                     anchors.centerIn: parent
-                    color: "#dddddd"
+                    color: explorer.textColor
                     text: "adaptive CPU mesh → QQuick3DGeometry"
                 }
             }
@@ -579,7 +588,7 @@ ApplicationWindow {
                   + "· surface mode: max px err = screen-space error vs the centre-fan triangles (smaller = finer)\n"
                   + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· implicit mode: F(x,y,z)=0 marching cubes; GGB rule ~40 px/cell, capped at max cells (25)\n"
-                  + "· curve mode: t min/t max are optional (blank = bounded ±2π auto range)\n"
+                  + "· curve mode: t min/t max default to undefined (undefined = bounded ±2π auto range)\n"
                   + "· circle mode: analytic conic path with GGB longitude formula (~round at every zoom)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }
