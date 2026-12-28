@@ -312,6 +312,8 @@ def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:
     assert explorer.backgroundColor.lower() in ("white", "#ffffff")
     assert explorer.gridVisible is True, "GGB z=0 grid plane remains the default"
     assert explorer.objectColor == "#1f77b4"
+    assert explorer.wireColor.lower() in ("black", "#000000")
+    assert explorer.wireOpacity == 1.0
     default_layout = explorer._layout
     assert default_layout is not None
 

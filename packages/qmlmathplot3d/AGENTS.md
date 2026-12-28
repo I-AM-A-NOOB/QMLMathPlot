@@ -277,7 +277,10 @@ separate `wire_geometry` (`backendWireGeometry`) and populates it only while
 `wireframe_mesh`; other modes are empty), with `offset=0` and no mirrored copy.  QML
 exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
 false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
-colour) at `wireOpacity` 0.55.  `wireframe_mesh(..., offset=..., both_sides=True)` remains
+colour) at `wireOpacity` 1.0 (the earlier 0.55 alpha made the lines read as dim on
+the surface; Matplotlib's wireframe lines are opaque).  Grid/axis/tick materials use
+`lighting: NoLighting` so the theme's `grid.color` (default `#b0b0b0`, `grid.alpha` 1.0)
+and axis colours render exactly rather than being darkened by PBR lighting.  `wireframe_mesh(..., offset=..., both_sides=True)` remains
 available for explicit overlays but the explorer no longer uses the normal offset/
 mirrored copies.  `Model.depthBias` is only a sort-depth bias (not a polygon offset) and
 does not prevent line z-fighting; the explorer instead renders the wireframe Model with a

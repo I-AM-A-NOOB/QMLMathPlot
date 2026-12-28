@@ -385,7 +385,7 @@ class SurfaceExplorer(QObject):
 
     @Property(float, notify=styleChanged)
     def wireOpacity(self) -> float:
-        return 0.55
+        return 1.0
 
     # ------------------------------------------------------------------ themes
     @Property(str, notify=themeChanged)

@@ -398,6 +398,7 @@ ApplicationWindow {
                     materials: PrincipledMaterial {
                         baseColor: explorer.gridColor
                         opacity: explorer.gridAlpha
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 1.0
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -408,6 +409,7 @@ ApplicationWindow {
                     geometry: backendAxisXTicksGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.tickColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -417,6 +419,7 @@ ApplicationWindow {
                     geometry: backendAxisYTicksGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.tickColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -426,6 +429,7 @@ ApplicationWindow {
                     geometry: backendAxisZTicksGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.tickColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -435,6 +439,7 @@ ApplicationWindow {
                     geometry: backendAxisXGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.axisColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -444,6 +449,7 @@ ApplicationWindow {
                     geometry: backendAxisYGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.axisColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
@@ -453,6 +459,7 @@ ApplicationWindow {
                     geometry: backendAxisZGeometry
                     materials: PrincipledMaterial {
                         baseColor: explorer.axisColor
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.8
                         metalness: 0.0
                         cullMode: Material.NoCulling
