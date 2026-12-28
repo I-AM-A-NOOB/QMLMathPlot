@@ -258,6 +258,13 @@ The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects l
 `View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
+`explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
+(`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are
+placed first, tick labels next, rectangles are clamped fully inside the viewport and
+overlapping tick labels are dropped (axis names/origin are never dropped).  The binding
+guards on `view3d.camera` so it does not query `mapFrom3DScene` before QtQuick3D has
+assigned the camera.  Probe: 520x300 at yaw=0/pitch=89 reduced 22 labels to 15, all
+clamped.
 
 ## Themes (Matplotlib style sheets)
 

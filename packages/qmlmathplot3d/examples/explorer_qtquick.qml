@@ -511,50 +511,115 @@ ApplicationWindow {
 
             Item {
                 id: axisLabelLayer
+                objectName: "axisLabelLayer"
                 anchors.fill: parent
                 z: 4
+                // Layout all labels in one pass: project along the same axis-normal
+                // offset as before, clamp to the viewport, then keep axis names and
+                // the origin ahead of tick labels and drop ticks that would overlap.
+                property var resolvedLabels: {
+                    window.yaw;
+                    window.pitch;
+                    window.distance;
+                    window.targetX;
+                    window.targetY;
+                    window.targetZ;
+                    width;
+                    height;
+                    view3d.camera;
+                    view3d.width;
+                    view3d.height;
+                    explorer.labels;
+                    explorer.tickFontSize;
+                    explorer.fontPixelSize;
+                    explorer.range;
+                    if (!view3d.camera || width <= 0 || height <= 0)
+                        return [];
+                    return layoutLabels();
+                }
+                function layoutLabels() {
+                    var entries = explorer.labels || [];
+                    var order = [];
+                    for (var i = 0; i < entries.length; ++i) {
+                        var m = entries[i];
+                        var rank = m.kind === "axis" ? 0 : (m.kind === "origin" ? 1 : 2);
+                        order.push({ item: m, rank: rank, index: i });
+                    }
+                    order.sort(function(a, b) {
+                        return a.rank !== b.rank ? a.rank - b.rank : a.index - b.index;
+                    });
+                    var placed = [];
+                    var result = [];
+                    var axisEps = Math.max(1e-6, explorer.range * 0.04);
+                    var margin = 2.0;
+                    for (var k = 0; k < order.length; ++k) {
+                        var label = order[k].item;
+                        var p = view3d.mapFrom3DScene(
+                            Qt.vector3d(label.sx, label.sy, label.sz));
+                        if (!(p.z > 0) || p.x < -30 || p.x > width + 30
+                            || p.y < -30 || p.y > height + 30)
+                            continue;
+                        var ax = label.axis === "x" ? 1 : 0;
+                        var ay = label.axis === "y" ? -1 : 0;
+                        var az = label.axis === "z" ? 1 : 0;
+                        var pa = view3d.mapFrom3DScene(Qt.vector3d(
+                            label.sx + ax * axisEps, label.sy + az * axisEps,
+                            label.sz + ay * axisEps));
+                        var dx = pa.x - p.x;
+                        var dy = pa.y - p.y;
+                        var len = Math.max(1e-6, Math.hypot(dx, dy));
+                        var nx = -dy / len;
+                        var ny = dx / len;
+                        var offset = label.kind === "tick"
+                            ? (label.axis === "x" ? -7.0 : 7.0) : 0.0;
+                        var fontSize = (label.kind === "tick" || label.kind === "origin")
+                            ? explorer.tickFontSize : explorer.fontPixelSize;
+                        var textW = Math.max(8.0, String(label.text).length * fontSize * 0.58 + 4.0);
+                        var textH = fontSize * 1.15;
+                        var cx = p.x + nx * offset;
+                        var cy = p.y + ny * offset;
+                        // Keep fully inside the viewport so edge labels stay readable.
+                        cx = Math.max(textW / 2 + margin, Math.min(width - textW / 2 - margin, cx));
+                        cy = Math.max(textH / 2 + margin, Math.min(height - textH / 2 - margin, cy));
+                        var x0 = cx - textW / 2 - 1.0;
+                        var x1 = cx + textW / 2 + 1.0;
+                        var y0 = cy - textH / 2 - 1.0;
+                        var y1 = cy + textH / 2 + 1.0;
+                        var overlap = false;
+                        for (var j = 0; j < placed.length; ++j) {
+                            var r = placed[j];
+                            if (x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0) {
+                                overlap = true;
+                                break;
+                            }
+                        }
+                        if (overlap && label.kind === "tick")
+                            continue;
+                        placed.push({ x0: x0, x1: x1, y0: y0, y1: y1 });
+                        result.push({
+                            text: label.text,
+                            color: label.color,
+                            kind: label.kind,
+                            axis: label.axis,
+                            screenX: cx,
+                            screenY: cy,
+                            fontSize: fontSize
+                        });
+                    }
+                    return result;
+                }
                 Repeater {
-                    model: explorer.labels
+                    id: axisLabelRepeater
+                    objectName: "axisLabelRepeater"
+                    model: axisLabelLayer.resolvedLabels
                     delegate: Text {
                         objectName: "axisLabel"
                         required property var modelData
                         text: modelData.text
                         color: modelData.color
-                        font.pixelSize: modelData.kind === "tick" || modelData.kind === "origin"
-                            ? explorer.tickFontSize : explorer.fontPixelSize
-                        readonly property real axisEps: Math.max(1e-6, explorer.range * 0.04)
-                        property var axisVector: modelData.axis === "x" ? Qt.vector3d(1, 0, 0)
-                                               : modelData.axis === "y" ? Qt.vector3d(0, 0, -1)
-                                               : modelData.axis === "z" ? Qt.vector3d(0, 1, 0)
-                                               : Qt.vector3d(0, 0, 0)
-                        property var p: {
-                            // Read the camera state so this binding refreshes on orbit/zoom.
-                            window.yaw;
-                            window.pitch;
-                            window.distance;
-                            window.targetX;
-                            window.targetY;
-                            window.targetZ;
-                            return view3d.mapFrom3DScene(
-                                Qt.vector3d(modelData.sx, modelData.sy, modelData.sz));
-                        }
-                        property var pAxis: view3d.mapFrom3DScene(Qt.vector3d(
-                            modelData.sx + axisVector.x * axisEps,
-                            modelData.sy + axisVector.y * axisEps,
-                            modelData.sz + axisVector.z * axisEps))
-                        property real axisDx: pAxis.x - p.x
-                        property real axisDy: pAxis.y - p.y
-                        property real axisLen: Math.max(1e-6, Math.hypot(axisDx, axisDy))
-                        // GGB DrawAxis3D.updateDecorations: offset numbers along the
-                        // screen-space normal of the projected axis.
-                        property real normalX: -axisDy / axisLen
-                        property real normalY: axisDx / axisLen
-                        property real labelOffset: modelData.kind === "tick"
-                            ? (modelData.axis === "x" ? -7.0 : 7.0) : 0.0
-                        x: Math.round(p.x - width / 2 + normalX * labelOffset)
-                        y: Math.round(p.y - height / 2 + normalY * labelOffset)
-                        visible: p.z > 0 && p.x > -30 && p.x < parent.width + 30
-                                 && p.y > -30 && p.y < parent.height + 30
+                        font.pixelSize: modelData.fontSize
+                        x: Math.round(modelData.screenX - width / 2)
+                        y: Math.round(modelData.screenY - height / 2)
                     }
                 }
             }
