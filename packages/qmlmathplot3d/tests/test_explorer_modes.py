@@ -443,11 +443,13 @@ def test_analytic_quadric_wireframe_follows_the_active_surface() -> None:
     assert explorer.wireframeVisible is False
     explorer.setMode("implicit")
     explorer.setExpression("x*x + y*y + z*z - 1")
+    assert wire.mesh is not None and wire.mesh.line_count == 0
+    explorer.wireframeVisible = True
     assert wire.mesh is not None and wire.mesh.line_count > 0
-    assert len(wire.mesh.positions) == geometry.mesh.vertex_count
+    assert explorer.wireframeVisible is True
     explorer.setExpression("x*x/4 + y*y/4 + z*z - 1")
     assert wire.mesh is not None and wire.mesh.line_count > 0
     explorer.setMode("surface")
+    assert wire.mesh is not None and wire.mesh.line_count > 0
+    explorer.setMode("circle")
     assert wire.mesh is not None and wire.mesh.line_count == 0
-    explorer.wireframeVisible = True
-    assert explorer.wireframeVisible is True

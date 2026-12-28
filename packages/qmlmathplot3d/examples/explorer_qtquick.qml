@@ -333,7 +333,7 @@ ApplicationWindow {
             CheckBox {
                 id: wireframeCheck
                 objectName: "wireframeCheck"
-                visible: explorer.mode === "implicit"
+                visible: explorer.mode === "implicit" || explorer.mode === "surface"
                 text: "wireframe"
                 checked: explorer.wireframeVisible
                 onToggled: explorer.wireframeVisible = checked

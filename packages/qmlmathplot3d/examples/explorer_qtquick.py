@@ -354,6 +354,14 @@ class SurfaceExplorer(QObject):
             return
         self._wireframe_visible = visible
         self.wireframeChanged.emit()
+        if self._wire_geometry is not None and self._mesh is not None:
+            if visible and self._mode in ("surface", "implicit"):
+                self._rebuild()
+            else:
+                self._wire_mesh = None
+                self._wire_geometry.set_mesh(
+                    SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+                )
 
     @Property(str, notify=styleChanged)
     def wireColor(self) -> str:
@@ -805,12 +813,21 @@ class SurfaceExplorer(QObject):
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
         if self._wire_geometry is not None:
-            if self._mode == "implicit" and self._quadric is not None:
-                self._wire_mesh = wireframe_mesh(mesh)
-            else:
-                self._wire_mesh = None
+            wire_mesh = None
+            if self._wireframe_visible:
+                if self._mode == "implicit" and self._quadric is not None:
+                    wire_mesh = wireframe_mesh(mesh)
+                elif self._mode == "surface":
+                    surface_wire = regular_surface(
+                        fn,
+                        x_range=(tx - ex, tx + ex),
+                        y_range=(ty - ey, ty + ey),
+                        resolution=24,
+                    )
+                    wire_mesh = wireframe_mesh(surface_wire)
+            self._wire_mesh = wire_mesh
             self._wire_geometry.set_mesh(
-                self._wire_mesh if self._wire_mesh is not None
+                wire_mesh if wire_mesh is not None
                 else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
             )
         self._update_axes(mesh)

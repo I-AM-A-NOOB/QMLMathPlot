@@ -262,9 +262,11 @@ Optional analytic-quadric wireframe: `surface.wireframe_mesh()` emits unique qua
 as a `Lines`-primitive mesh (paired triangles' shared diagonal omitted, unpaired triangles
 keep all edges; shared edges deduped).  `SurfaceGeometry(primitive="lines")` selects
 `QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
-separate `wire_geometry` (`backendWireGeometry`) and populates it only in implicit mode
-when the expression classified to an analytic quadric (empty otherwise).  QML adds an
-implicit-mode `wireframe` checkbox (`wireframeVisible`, default false), and a model using
+separate `wire_geometry` (`backendWireGeometry`) and populates it only while
+`wireframeVisible` is on: implicit mode uses the analytic quadric mesh, explicit surface
+mode builds a regular 24x24 visible-range grid (`regular_surface` + `wireframe_mesh`);
+other modes are empty.  QML exposes a `wireframe` checkbox in surface and implicit modes
+(`wireframeVisible`, default false); toggling rebuilds the geometry.  The overlay model uses
 `wireColor` (= theme text colour) at `wireOpacity` 0.55.  Screenshot check: sphere wireframe
 shows longitude/latitude lines without triangle diagonals.
 
