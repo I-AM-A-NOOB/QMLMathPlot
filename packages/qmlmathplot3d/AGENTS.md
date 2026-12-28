@@ -283,9 +283,14 @@ mirrored copies.  `Model.depthBias` is only a sort-depth bias (not a polygon off
 does not prevent line z-fighting; the explorer instead renders the wireframe Model with a
 `CustomMaterial` (`examples/wire.vert`/`wire.frag`) that subtracts `depthBias * clip.w`
 from clip-space z before projection (GGB's polygon-offset idea without moving vertices),
-with `depthBias: 0.0005`, unshaded theme colour and `SrcAlpha`/`OneMinusSrcAlpha`
-blending.  Probe on a cut surface: red wire pixels at 1x bias 0 = 2043, 0.0002 = 4388,
-0.0005 = 4472 (max), so the slight occluded segments disappear without normal offset.
+with `depthBias: 0.0000001` (1e-7), unshaded theme colour and
+`SrcAlpha`/`OneMinusSrcAlpha` blending.  Probe with explorer's camera scale
+(near = distance*1e-4, distance 28): coincident front lines red pixels at bias 0 = 4085,
+5e-8 = 4310 (max); hidden wire 0.2 world behind the surface stays hidden through 5e-7
+and only leaks at 1e-6.  The first version used 0.0005, which is huge in NDC with this
+near plane (equivalent to tens of world units at the target): occluded back-side lines
+bled through the surface.  Keep the bias near the depth-buffer precision floor; tiny
+bleed within ~0.01 world of a silhouette is below a pixel.
 
 `explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are

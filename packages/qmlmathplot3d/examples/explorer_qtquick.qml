@@ -472,7 +472,7 @@ ApplicationWindow {
                         shadingMode: CustomMaterial.Unshaded
                         property color tint: explorer.wireColor
                         property real alpha: explorer.wireOpacity
-                        property real depthBias: 0.0005
+                        property real depthBias: 0.0000001
                         vertexShader: "wire.vert"
                         fragmentShader: "wire.frag"
                         sourceBlend: CustomMaterial.SrcAlpha
