@@ -18,6 +18,8 @@ from .axes import (
     nice_range,
 )
 from .curves import (
+    CURVE_LONGITUDE_MAX,
+    CURVE_TUBE_SIDES,
     CurveView3D,
     calc_arc_longitudes,
     circle_operations,
@@ -45,6 +47,7 @@ from .surface import AdaptiveSurfaceBuilder, SurfaceMesh, adaptive_surface, regu
 __all__ = ["__version__", "themes", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
            "clip_mesh",
     "regular_surface", "implicit_resolution", "implicit_surface",
+           "CURVE_LONGITUDE_MAX", "CURVE_TUBE_SIDES",
            "calc_arc_longitudes", "circle_operations", "ellipse_operations",
            "hyperbola_operations", "parabola_operations",
            "clip_operations", "plot_curve3d", "tube_mesh",

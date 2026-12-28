@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CurveView3D",
+    "CURVE_LONGITUDE_MAX",
+    "CURVE_TUBE_SIDES",
     "calc_arc_longitudes",
     "circle_operations",
     "ellipse_operations",
@@ -46,6 +48,11 @@ MAX_DEFINED_BISECTIONS = 16
 MAX_PROBLEM_BISECTIONS = 8
 MAX_CONTINUITY_BISECTIONS = 8
 MIN_SAMPLE_POINTS = 80.0
+#: GGB ManagerShaders caps curve/conic longitude at 64 (Manager's old backend allowed 1024;
+#: the shaders backend, which is the current renderer, returns 64 for default and max).
+CURVE_LONGITUDE_MAX = 64
+#: GGB EuclidianView3D.getLatitudes(): cross-section splits of the curve brush tube.
+CURVE_TUBE_SIDES = 8
 
 
 def _is_finite_point(p: object) -> bool:
@@ -501,12 +508,12 @@ def plot_curve3d(
 
 
 def calc_arc_longitudes(radius: float, pixels_per_world: float,
-                       *, max_longitude: int = 1024) -> int:
+                       *, max_longitude: int = CURVE_LONGITUDE_MAX) -> int:
     """GGB PlotterBrush.calcArcLongitudesNeeded: choose circle segment count.
 
     GGB doubles the longitude from 8 while ``longitude**2 <= 4 * radius * pi * scale``
-    (screen-space radius times pi), capped at the backend's maximum.  This keeps a
-    circle visually round instead of letting an adaptive curve sampler collapse it.
+    (screen-space radius times pi), capped at the backend's maximum.  The shader backend's
+    maximum is 64; keeping that cap stops deep zoom from exploding circle vertex counts.
     """
     if radius <= 0.0 or pixels_per_world <= 0.0:
         raise ValueError("radius and pixels_per_world must be positive")
@@ -533,7 +540,7 @@ def _orthonormal_basis(normal: Point) -> tuple[Point, Point, Point]:
 
 
 def circle_operations(center: Point, normal: Point, radius: float,
-                      view: CurveView3D, *, max_longitude: int = 1024) -> Operations:
+                      view: CurveView3D, *, max_longitude: int = CURVE_LONGITUDE_MAX) -> Operations:
     """Analytic circle operations (GGB DrawConic3D circle path)."""
     if radius <= 0.0:
         raise ValueError("radius must be positive")
@@ -558,7 +565,8 @@ def circle_operations(center: Point, normal: Point, radius: float,
 
 def ellipse_operations(center: Point, normal: Point, semi_u: float, semi_v: float,
                        view: CurveView3D, *, angle_u: float = 0.0,
-                       longitude: int | None = None, max_longitude: int = 1024) -> Operations:
+                       longitude: int | None = None,
+                       max_longitude: int = CURVE_LONGITUDE_MAX) -> Operations:
     """Analytic ellipse operations in the plane ``normal`` (GGB arcEllipse path)."""
     if semi_u <= 0.0 or semi_v <= 0.0:
         raise ValueError("semi-axes must be positive")
@@ -614,13 +622,12 @@ def hyperbola_operations(center: Point, normal: Point, semi_transverse: float,
                          semi_conjugate: float, view: CurveView3D, *,
                          bounds_min: Point = (-1.0, -1.0, -1.0),
                          bounds_max: Point = (1.0, 1.0, 1.0),
-                         max_points: int = 512) -> Operations:
+                         max_points: int = CURVE_LONGITUDE_MAX) -> Operations:
     """Analytic hyperbola branches (GGB DrawConic3D.updateHyperbola)."""
     a, b = float(semi_transverse), float(semi_conjugate)
     if a <= 0.0 or b <= 0.0:
         raise ValueError("semi-axes must be positive")
     u, v, _n = _orthonormal_basis(normal)
-    scale = 1.0 / view.world_per_pixel(center)
     ops: Operations = []
     for sigma in (1.0, -1.0):
         direction = (u[0] * sigma, u[1] * sigma, u[2] * sigma)
@@ -628,9 +635,9 @@ def hyperbola_operations(center: Point, normal: Point, semi_transverse: float,
         if hi <= a:
             continue
         t_max = math.acosh(max(1.0, hi / a))
-        n = calc_arc_longitudes(max(a * math.cosh(t_max), b * math.sinh(t_max)),
-                               scale, max_longitude=max_points)
-        n = max(16, min(max_points, n * 4))
+        # GGB PlotterBrush.hyperbolaBranch uses manager.getLongitudeDefault() (64),
+        # not a radius-derived count; a radius-derived count made deep zoom explode.
+        n = max(16, min(int(max_points), CURVE_LONGITUDE_MAX))
         pts: list[Point] = []
         for i in range(n + 1):
             t = -t_max + 2.0 * t_max * i / n
@@ -658,10 +665,8 @@ def parabola_operations(center: Point, normal: Point, p: float,
     if hi <= 0.0:
         return []
     t_max = math.sqrt(2.0 * hi / p)
-    scale = 1.0 / view.world_per_pixel(center)
-    radius = max(p * t_max * t_max * 0.5, p * t_max)
-    n = calc_arc_longitudes(max(1e-9, radius), scale, max_longitude=max_points)
-    n = max(32, min(max_points, n * 4))
+    # GGB PlotterBrush.parabola uses manager.getLongitudeDefault() (64) samples.
+    n = max(16, min(int(max_points), CURVE_LONGITUDE_MAX))
     pts: list[Point] = []
     for i in range(n + 1):
         t = -t_max + 2.0 * t_max * i / n
@@ -779,7 +784,7 @@ def tube_mesh(
     view: CurveView3D,
     *,
     line_width: float = 3.0,
-    sides: int = 6,
+    sides: int = CURVE_TUBE_SIDES,
 ) -> SurfaceMesh:
     """Turn world 3-D operations into a camera-width-aware triangle tube mesh."""
     from .surface import SurfaceMesh

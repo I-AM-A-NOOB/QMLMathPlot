@@ -4,6 +4,8 @@ import math
 
 import pytest
 from qmlmathplot3d import (
+    CURVE_LONGITUDE_MAX,
+    CURVE_TUBE_SIDES,
     CurveView3D,
     calc_arc_longitudes,
     circle_operations,
@@ -188,3 +190,33 @@ def test_curve_offscreen_segments_are_not_emitted() -> None:
     view = _view()
     ops = plot_curve3d(lambda t: (t, 100.0, 0.0), (-1.0, 1.0), view)
     assert not any(op[0] in ("MOVE_TO", "LINE_TO") for op in ops)
+
+
+def test_curve_tessellation_matches_the_ggb_brush_budget() -> None:
+    assert CURVE_TUBE_SIDES == 8  # GGB EuclidianView3D.getLatitudes()
+    assert CURVE_LONGITUDE_MAX == 64  # GGB ManagerShaders longitude max/default
+    view = _view()
+    ops = [("MOVE_TO", 0.0, 0.0, 0.0), ("LINE_TO", 1.0, 0.0, 0.0), ("END",)]
+    mesh = tube_mesh(ops, view, line_width=2.0)
+    assert mesh.vertex_count == 2 * CURVE_TUBE_SIDES
+    assert mesh.triangle_count == 2 * CURVE_TUBE_SIDES
+
+
+def test_analytic_conics_cap_sampling_under_deep_zoom() -> None:
+    from qmlmathplot3d import hyperbola_operations, parabola_operations
+
+    # A near-zero distance makes pixels_per_world huge; GGB's 64-longitude cap keeps the
+    # operation count bounded instead of doubling to 1024 under deep zoom.
+    view = CurveView3D(eye=(0.0002, -0.0008, 0.0003), target=(0.0, 0.0, 0.0),
+                       width=1920, height=1200)
+    circle = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, view)
+    assert sum(1 for op in circle if op[0] == "LINE_TO") == CURVE_LONGITUDE_MAX
+    ellipse = ellipse_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 2.0, 1.0, view)
+    assert sum(1 for op in ellipse if op[0] == "LINE_TO") == CURVE_LONGITUDE_MAX
+    lo, hi = (-3.0, -3.0, -3.0), (3.0, 3.0, 3.0)
+    hyp = hyperbola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, 1.0, view,
+                               bounds_min=lo, bounds_max=hi)
+    assert sum(1 for op in hyp if op[0] == "LINE_TO") <= 2 * CURVE_LONGITUDE_MAX
+    par = parabola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, view,
+                              bounds_min=lo, bounds_max=hi)
+    assert sum(1 for op in par if op[0] == "LINE_TO") <= CURVE_LONGITUDE_MAX

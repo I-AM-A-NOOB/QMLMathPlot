@@ -96,15 +96,19 @@ def test_implicit_live_preview_is_capped_then_refined() -> None:
     assert refined is not None and refined.triangle_count > preview.triangle_count
 
 
-def test_curve_demo_range_is_not_aliased_when_zoomed_out() -> None:
-    """The live preview must not fall back to +-2*pi when the visible t-range is larger."""
+def test_curve_demo_range_is_bounded_by_the_declared_window() -> None:
+    """Like GGB's Curve(), the parameter interval is bounded and must not grow with zoom."""
     from qmlmathplot3d import camera_axis_layout
 
     module = _explorer_module()
     fn = module._make_curve3d("cos(t), sin(t), t / 3")
     extents, _step = camera_axis_layout(15.0, 45.0, 900, 700)
     lo, hi = module._auto_curve_t_range(fn, extents)
-    assert lo < -2.0 * math.pi and hi > 2.0 * math.pi
+    assert -2.0 * math.pi <= lo < 0.0 < hi <= 2.0 * math.pi
+    # Zooming out further does not expand the parameter window.
+    wider = module._auto_curve_t_range(fn, (extents[0] * 10.0, extents[1] * 10.0,
+                                            extents[2] * 10.0))
+    assert wider == pytest.approx((-2.0 * math.pi, 2.0 * math.pi))
 
 
 def test_curve_demo_range_follows_the_visible_extent() -> None:
@@ -300,3 +304,17 @@ def test_panned_large_sphere_uses_the_partial_visibility_window() -> None:
     full = sphere_mesh((0.0, 0.0, 0.0), 10.0, explorer._camera_view())
     assert mesh.vertex_count < full.vertex_count // 2
     assert all(-5.0 - 1e-6 <= p[0] <= 13.0 + 1e-6 for p in mesh.positions)
+
+
+def test_curve_mode_mesh_uses_the_ggb_brush_budget() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("curve")
+    explorer.setExpression("cos(t), sin(t), t / 3")
+    mesh = geometry.mesh
+    assert mesh is not None
+    # The default view uses the bounded +-2*pi parameter window and GGB's 8-side brush;
+    # previously the auto-range expanded to +-25 and the 16-side tube exceeded 12k tris.
+    assert mesh.triangle_count < 6000
+    assert mesh.triangle_count % (8 * 2) == 0

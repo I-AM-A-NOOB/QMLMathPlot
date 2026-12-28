@@ -215,6 +215,16 @@ bisection budget, problem-interval bisection for undefined endpoints/midpoints (
 `MAX_PROBLEM_BISECTIONS`, then `_shrink_to_defined` approximates GGB `getDefinedInterval`),
 and an `isContinuous` max-depth jump check before turning a segment into a `MOVE_TO`.
 Off-screen segments are skipped (`CurveView3D.is_segment_off_view`, 5 px clip tolerance).
+Tessellation budgets match GGB's shader backend: the tube cross-section is
+`CURVE_TUBE_SIDES = 8` (`EuclidianView3D.getLatitudes()`), and analytic conic sampling is
+capped at `CURVE_LONGITUDE_MAX = 64` (`ManagerShaders.getLongitudeMax/Default`: circle and
+ellipse use `calc_arc_longitudes` capped at 64; hyperbola and parabola use 64 samples per
+branch/curve, not the old `calc_arc_longitudes * 4` up to 512).  The explorer's
+`_auto_curve_t_range` is also bounded to its fallback interval (`±2π`) — like GGB's
+`Curve()` command, which always carries an explicit parameter interval.  Expanding the
+window with zoom was the count explosion: default helix t ∈ ±25 / 16-side tube gave 12,960
+triangles, now t ∈ ±2π / 8 sides gives 4,384; hyperbola 24,128 → 2,048; parabola
+8,192 → 1,024. Deep zoom no longer doubles circle longitude to 1024.
 `CurveView3D` is a pure math-coordinate perspective camera used only for sampling/tube
 width; `tube_mesh()` builds a camera-width-aware radial tube (parallel-transport frame,
 outward winding) as a `SurfaceMesh`, so the existing `SurfaceGeometry`/`QQuick3DGeometry`

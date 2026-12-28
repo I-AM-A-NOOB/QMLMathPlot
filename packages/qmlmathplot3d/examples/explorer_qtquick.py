@@ -17,6 +17,7 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from qmlmathplot3d import (
+    CURVE_TUBE_SIDES,
     AdaptiveSurfaceBuilder,
     CurveView3D,
     adaptive_surface,
@@ -56,7 +57,10 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
     GeoGebra takes the clipping-cube range for ``GeoFunction`` curves; a parametric
     curve has an explicit parameter interval, but this explorer does not spell one out.
     Open curves (a coordinate grows with t) get the t interval that stays inside the
-    visible x/y/z range; bounded/periodic curves keep the full fallback interval.
+    visible x/y/z range, but never expand outside the bounded fallback interval.  GGB's
+    ``Curve`` command always carries an explicit parameter interval; expanding the range
+    with zoom (the earlier ±25 helix window at the default view) multiplied the sample and
+    triangle counts without showing anything new.
     """
     ex, ey, ez = extents
     cx, cy, cz = center
@@ -75,6 +79,7 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
         return (p is not None and abs(p[0] - cx) <= ex * margin
                 and abs(p[1] - cy) <= ey * margin and abs(p[2] - cz) <= ez * margin)
 
+    fallback_lo, fallback_hi = fallback
     p0 = point(0.0)
     p_hi, p_lo = point(limit), point(-limit)
     if p0 is None or p_hi is None or p_lo is None:
@@ -99,6 +104,8 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
         while right < samples and values[right + 1]:
             right += 1
         lo, hi = -limit + left * step, -limit + right * step
+        lo = max(lo, fallback_lo)
+        hi = min(hi, fallback_hi)
         return (lo, hi) if hi - lo >= 4.0 * step else fallback
     # The origin need not be visible; use the longest visible run.
     best = None
@@ -113,6 +120,8 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
     if best is None:
         return fallback
     lo, hi = -limit + best[0] * step, -limit + best[1] * step
+    lo = max(lo, fallback_lo)
+    hi = min(hi, fallback_hi)
     return (lo, hi) if hi - lo >= 4.0 * step else fallback
 
 
@@ -626,27 +635,27 @@ class SurfaceExplorer(QObject):
             else:
                 operations = plot_curve3d(fn, t_range, view)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "hyperbola":
             view = self._camera_view()
             operations = hyperbola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                               semi_a, semi_b, view,
                                               bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "parabola":
             view = self._camera_view()
             operations = parabola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                              parabola_p, view,
                                              bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else 16)
+            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the
