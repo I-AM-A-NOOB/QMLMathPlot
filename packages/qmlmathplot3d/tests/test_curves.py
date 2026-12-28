@@ -105,6 +105,47 @@ def test_circle_uses_ggb_arc_longitude_rule_and_closes() -> None:
     assert mesh.vertex_count > 0 and mesh.triangle_count > 0
 
 
+def test_circle_visible_arc_is_trimmed_to_the_clipping_cube_sphere() -> None:
+    view = _view()
+    full = circle_operations((3.0, 0.0, 0.0), (0.0, 0.0, 1.0), 3.0, view)
+    lo, hi = (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)
+    clipped = circle_operations((3.0, 0.0, 0.0), (0.0, 0.0, 1.0), 3.0, view,
+                                bounds_min=lo, bounds_max=hi)
+    full_lines = sum(1 for op in full if op[0] == "LINE_TO")
+    clipped_lines = sum(1 for op in clipped if op[0] == "LINE_TO")
+    assert clipped[0][0] == "MOVE_TO" and clipped[-1][0] == "END"
+    assert clipped_lines < full_lines
+    assert clipped[0][1:] != pytest.approx(clipped[-2][1:])
+    assert all(math.isfinite(v) for op in clipped for v in op[1:])
+
+
+def test_circle_inside_the_visible_cube_stays_closed() -> None:
+    view = _view()
+    full = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, view)
+    bounded = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.0, view,
+                                bounds_min=(-5.0, -5.0, -5.0),
+                                bounds_max=(5.0, 5.0, 5.0))
+    assert len(bounded) == len(full)
+    assert bounded[0][1:] == pytest.approx(bounded[-2][1:])
+
+
+def test_ellipse_visible_arc_respects_bounds_and_axis_ratio() -> None:
+    view = _view()
+    full = ellipse_operations((4.0, 0.0, 0.0), (0.0, 0.0, 1.0), 4.0, 1.0, view)
+    lo, hi = (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)
+    clipped = ellipse_operations((4.0, 0.0, 0.0), (0.0, 0.0, 1.0), 4.0, 1.0, view,
+                                 bounds_min=lo, bounds_max=hi)
+    assert clipped[0][0] == "MOVE_TO" and clipped[-1][0] == "END"
+    assert len([op for op in clipped if op[0] == "LINE_TO"]) <= len(
+        [op for op in full if op[0] == "LINE_TO"])
+    # The GGB axis-ratio dilation widens the wedge, but the far-side vertex x = 8
+    # is still excluded (the full ellipse runs from 0 to 8 on x).
+    xs = [op[1] for op in clipped if op[0] in ("MOVE_TO", "LINE_TO")]
+    full_xs = [op[1] for op in full if op[0] in ("MOVE_TO", "LINE_TO")]
+    assert max(full_xs) == pytest.approx(8.0, abs=1e-6)
+    assert max(xs) < 6.0
+
+
 def test_ellipse_is_analytic_and_closed() -> None:
     view = _view()
     ops = ellipse_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 2.0, 1.0, view)

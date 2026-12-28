@@ -508,18 +508,22 @@ def plot_curve3d(
 
 
 def calc_arc_longitudes(radius: float, pixels_per_world: float,
-                       *, max_longitude: int = CURVE_LONGITUDE_MAX) -> int:
+                       *, max_longitude: int = CURVE_LONGITUDE_MAX,
+                       half_extent: float = math.pi) -> int:
     """GGB PlotterBrush.calcArcLongitudesNeeded: choose circle segment count.
 
     GGB doubles the longitude from 8 while ``longitude**2 <= 4 * radius * pi * scale``
-    (screen-space radius times pi), capped at the backend's maximum.  The shader backend's
-    maximum is 64; keeping that cap stops deep zoom from exploding circle vertex counts.
+    (screen-space radius times pi), capped at the backend's maximum.  For a visible arc
+    GGB passes the half sweep instead of pi (`half_extent`), so the count scales with the
+    arc rather than the full circle.  The shader backend's maximum is 64.
     """
     if radius <= 0.0 or pixels_per_world <= 0.0:
         raise ValueError("radius and pixels_per_world must be positive")
     if max_longitude < 8:
         raise ValueError("max_longitude must be at least 8")
-    size = radius * math.pi * pixels_per_world
+    if half_extent <= 0.0:
+        raise ValueError("half_extent must be positive")
+    size = radius * half_extent * pixels_per_world
     if size > 262144.0:
         return max_longitude
     longitude = 8
@@ -539,23 +543,66 @@ def _orthonormal_basis(normal: Point) -> tuple[Point, Point, Point]:
     return u, v, n
 
 
-def circle_operations(center: Point, normal: Point, radius: float,
-                      view: CurveView3D, *, max_longitude: int = CURVE_LONGITUDE_MAX) -> Operations:
-    """Analytic circle operations (GGB DrawConic3D circle path)."""
+def _ellipse_visible_arc(center: Point, u: Point, v: Point,
+                         semi_u: float, semi_v: float,
+                         bounds_min: Point, bounds_max: Point,
+                         ) -> tuple[float, float] | None:
+    """GGB DrawConic3D.calcVisibleAngles for a conic against the clipping cube.
+
+    Returns ``(start, extent)`` for a clipped arc, or None when the whole conic should be
+    generated.  The visible region is conservatively bounded by the sphere around the
+    clipping cube (GGB's ``frustumRadius`` = half the cube diagonal): when the conic's
+    center projects outside that sphere onto its own plane, only the wedge of angles
+    facing the cube center can intersect the cube.  The ellipse case dilates the angular
+    half-width by the axis ratio, matching GGB's ``eMax / eMin`` correction.
+    """
+    if any(bounds_max[i] <= bounds_min[i] for i in range(3)):
+        return (0.0, 0.0)
+    origin = tuple(0.5 * (bounds_min[i] + bounds_max[i]) for i in range(3))
+    diagonal = math.sqrt(sum((bounds_max[i] - bounds_min[i]) ** 2 for i in range(3)))
+    radius = 0.5 * diagonal
     if radius <= 0.0:
-        raise ValueError("radius must be positive")
-    u, v, _n = _orthonormal_basis(normal)
-    scale = 1.0 / view.world_per_pixel(center)
-    longitude = calc_arc_longitudes(radius, scale, max_longitude=max_longitude)
+        return (0.0, 0.0)
+    toward = _sub(origin, center)
+    x, y = _dot(toward, u), _dot(toward, v)
+    horizontal = math.hypot(x, y)
+    if horizontal <= radius:
+        return None  # center (in-plane projection) inside the bounding sphere
+    alpha = math.asin(min(1.0, radius / horizontal))
+    beta = math.atan2(y * semi_u, x * semi_v)
+    e_max, e_min = max(semi_u, semi_v), min(semi_u, semi_v)
+    if e_min > 0.0:
+        if alpha * e_max >= math.pi * e_min:
+            alpha = math.pi
+        else:
+            alpha *= e_max / e_min
+    return (beta - alpha, 2.0 * alpha)
+
+
+def _conic_arc_points(center: Point, u: Point, v: Point,
+                      semi_u: float, semi_v: float,
+                      longitude: int, arc: tuple[float, float] | None) -> list[Point]:
+    if arc is None:
+        start, extent = 0.0, 2.0 * math.pi
+    else:
+        start, extent = arc
+    if extent <= 0.0:
+        return []
     points: list[Point] = []
     for i in range(longitude + 1):
-        angle = 2.0 * math.pi * i / longitude
+        angle = start + extent * i / longitude
         ca, sa = math.cos(angle), math.sin(angle)
         points.append((
-            center[0] + radius * (u[0] * ca + v[0] * sa),
-            center[1] + radius * (u[1] * ca + v[1] * sa),
-            center[2] + radius * (u[2] * ca + v[2] * sa),
+            center[0] + semi_u * ca * u[0] + semi_v * sa * v[0],
+            center[1] + semi_u * ca * u[1] + semi_v * sa * v[1],
+            center[2] + semi_u * ca * u[2] + semi_v * sa * v[2],
         ))
+    return points
+
+
+def _points_ops(points: list[Point]) -> Operations:
+    if not points:
+        return []
     ops: Operations = [("MOVE_TO", points[0][0], points[0][1], points[0][2])]
     for p in points[1:]:
         ops.append(("LINE_TO", p[0], p[1], p[2]))
@@ -563,10 +610,33 @@ def circle_operations(center: Point, normal: Point, radius: float,
     return ops
 
 
+def circle_operations(center: Point, normal: Point, radius: float,
+                      view: CurveView3D, *, max_longitude: int = CURVE_LONGITUDE_MAX,
+                      bounds_min: Point | None = None,
+                      bounds_max: Point | None = None) -> Operations:
+    """Analytic circle operations (GGB DrawConic3D.calcVisibleAngles/circle path)."""
+    if radius <= 0.0:
+        raise ValueError("radius must be positive")
+    u, v, _n = _orthonormal_basis(normal)
+    scale = 1.0 / view.world_per_pixel(center)
+    arc: tuple[float, float] | None = None
+    if bounds_min is not None and bounds_max is not None:
+        arc = _ellipse_visible_arc(center, u, v, radius, radius, bounds_min, bounds_max)
+    if arc is None:
+        longitude = calc_arc_longitudes(radius, scale, max_longitude=max_longitude)
+    else:
+        half_extent = max(1e-12, 0.5 * arc[1])
+        longitude = calc_arc_longitudes(radius, scale, max_longitude=max_longitude,
+                                        half_extent=half_extent)
+    return _points_ops(_conic_arc_points(center, u, v, radius, radius, longitude, arc))
+
+
 def ellipse_operations(center: Point, normal: Point, semi_u: float, semi_v: float,
                        view: CurveView3D, *, angle_u: float = 0.0,
                        longitude: int | None = None,
-                       max_longitude: int = CURVE_LONGITUDE_MAX) -> Operations:
+                       max_longitude: int = CURVE_LONGITUDE_MAX,
+                       bounds_min: Point | None = None,
+                       bounds_max: Point | None = None) -> Operations:
     """Analytic ellipse operations in the plane ``normal`` (GGB arcEllipse path)."""
     if semi_u <= 0.0 or semi_v <= 0.0:
         raise ValueError("semi-axes must be positive")
@@ -582,20 +652,10 @@ def ellipse_operations(center: Point, normal: Point, semi_u: float, semi_v: floa
                                                 max_longitude=max_longitude))
     if longitude < 8:
         raise ValueError("longitude must be at least 8")
-    points: list[Point] = []
-    for i in range(longitude + 1):
-        angle = 2.0 * math.pi * i / longitude
-        ca, sa = math.cos(angle), math.sin(angle)
-        points.append((
-            center[0] + semi_u * ca * u[0] + semi_v * sa * v[0],
-            center[1] + semi_u * ca * u[1] + semi_v * sa * v[1],
-            center[2] + semi_u * ca * u[2] + semi_v * sa * v[2],
-        ))
-    ops: Operations = [("MOVE_TO", points[0][0], points[0][1], points[0][2])]
-    for p in points[1:]:
-        ops.append(("LINE_TO", p[0], p[1], p[2]))
-    ops.append(("END",))
-    return ops
+    arc: tuple[float, float] | None = None
+    if bounds_min is not None and bounds_max is not None:
+        arc = _ellipse_visible_arc(center, u, v, semi_u, semi_v, bounds_min, bounds_max)
+    return _points_ops(_conic_arc_points(center, u, v, semi_u, semi_v, longitude, arc))
 
 
 def _interval_along_box(center: Point, direction: Point, lo: Point, hi: Point) -> tuple[float, float]:

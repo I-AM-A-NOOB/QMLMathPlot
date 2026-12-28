@@ -729,7 +729,8 @@ class SurfaceExplorer(QObject):
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
-                                           radius, view)
+                                           radius, view,
+                                           bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
             mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "hyperbola":

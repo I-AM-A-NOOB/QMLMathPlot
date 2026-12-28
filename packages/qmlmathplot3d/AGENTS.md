@@ -384,9 +384,13 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   Circles use `PlotterBrush.calcArcLongitudesNeeded` and, when the circle is only partly
   visible, draw the visible angular arc.  Our `curves.py` ports the longitude formula
   (`calc_arc_longitudes`) capped at GGB's shader-backend `CURVE_LONGITUDE_MAX = 64`, and
-  `circle_operations` / `ellipse_operations`; hyperbola/parabola use GGB's 64 samples.  The
-  explorer clips the resulting world path with `clip_operations` to the visible
-  clipping-cube range, like GGB's global clip planes.
+  `circle_operations` / `ellipse_operations`; hyperbola/parabola use GGB's 64 samples.
+  `circle_operations` / `ellipse_operations` accept `bounds_min` / `bounds_max` and port
+  `DrawConic3D.calcVisibleAngles`: when the conic center's in-plane projection is outside
+  the clipping-cube sphere (`sqrt(w²+h²+d²)/2`), only the wedge facing the cube center is
+  generated (ellipse half-width dilated by `eMax/eMin`); circle longitude uses GGB's
+  `calcArcLongitudesNeeded(radius, alpha, scale)` overload. The explorer passes its cube
+  bounds, then `clip_operations` cuts the remainder, like GGB's global clip planes.
 - **Quadrics** (`GeoQuadric3D` -> `DrawQuadric3D`): sphere, ellipsoid, hyperboloids,
   paraboloids, cone, cylinder, planes.  Sphere/ellipsoid use analytic longitude/latitude meshes with
   `PlotterSurface.calcSphereLongitudesNeeded`, so they stay round under zoom instead of
