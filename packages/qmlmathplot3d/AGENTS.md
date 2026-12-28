@@ -262,19 +262,25 @@ Wireframe: `surface.wireframe_mesh()` emits parameter-grid lines as a `Lines`-pr
 mesh.  Analytic quadrics use unique quad-grid edges (paired triangles' shared diagonal
 omitted; shared edges deduped).  Adaptive surfaces carry `SurfaceMesh.wire_indices`
 (`AdaptiveSurfaceBuilder.mesh()` records every leaf's ring boundary, including T-junction
-midpoints) so the wireframe follows the exact adaptive cells without centre-fan spokes or
-triangle diagonals.  `SurfaceGeometry(primitive="lines")` selects
+midpoints), but the explorer does NOT draw those leaf boundaries: quadtree cells have
+inconsistent 1/2/4 sizes.  For explicit surfaces the explorer uses GGB's fixed
+parameter-grid rule (`SurfaceParameter.wireFrameStep` = axis tick step for functions):
+line positions are multiples of `camera_axis_layout`'s 1/2/5 `step` (`_wire_step`), and
+`surface.uniform_wireframe_mesh(mesh, x_lines=..., y_lines=...)` slices the currently
+displayed triangles (adaptive or live regular) at those fixed x/y values.  The slice is
+exact piecewise-linear surface geometry (no independent coarse chords, no per-leaf cell
+boundaries), so cells stay uniform while the surface adapts; live/final meshes both use
+the same uniform line positions.  `SurfaceGeometry(primitive="lines")` selects
 `QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
 separate `wire_geometry` (`backendWireGeometry`) and populates it only while
-`wireframeVisible` is on, always from the currently displayed `_mesh` (live regular
-preview mesh, final adaptive mesh, or analytic quadric), with `offset=0` and no mirrored
-copy; surface and wireframe therefore share vertices/edges.  Other modes are empty.  QML
+`wireframeVisible` is on (surface uses uniform slices; analytic implicit quadrics use
+`wireframe_mesh`; other modes are empty), with `offset=0` and no mirrored copy.  QML
 exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
 false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
 colour) at `wireOpacity` 0.55.  `wireframe_mesh(..., offset=..., both_sides=True)` remains
 available for explicit overlays but the explorer no longer uses the normal offset/
-mirrored copies (that was a workaround for independent 64x64 rest wireframes).
-`Model.depthBias` (-2/-100/+100) did not fix occlusion for line primitives.
+mirrored copies.  `Model.depthBias` (-2/-100/+100) did not fix occlusion for line
+primitives.
 
 `explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are

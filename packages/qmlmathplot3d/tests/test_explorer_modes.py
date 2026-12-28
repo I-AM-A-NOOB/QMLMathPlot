@@ -435,7 +435,22 @@ def test_curve_range_validation_keeps_previous_mesh_and_reports_error() -> None:
     assert geometry.mesh is not before
 
 
-def test_surface_wireframe_is_generated_from_the_active_mesh() -> None:
+def _fixed_wire_axes(wire_mesh) -> tuple[set[float], set[float]]:
+    x_fixed: set[float] = set()
+    y_fixed: set[float] = set()
+    for i in range(0, len(wire_mesh.indices), 2):
+        a = wire_mesh.positions[wire_mesh.indices[i]]
+        b = wire_mesh.positions[wire_mesh.indices[i + 1]]
+        if abs(a[0] - b[0]) <= 1e-8:
+            x_fixed.add(round(a[0], 6))
+        elif abs(a[1] - b[1]) <= 1e-8:
+            y_fixed.add(round(a[1], 6))
+        else:
+            raise AssertionError(f"wireframe segment is diagonal: {a} -> {b}")
+    return x_fixed, y_fixed
+
+
+def test_surface_wireframe_uses_uniform_parameter_lines_on_adaptive_mesh() -> None:
     module = _explorer_module()
     geometry = _Geometry()
     wire = _Geometry()
@@ -444,20 +459,34 @@ def test_surface_wireframe_is_generated_from_the_active_mesh() -> None:
     explorer.wireframeVisible = True
     mesh = geometry.mesh
     assert mesh is not None and wire.mesh is not None
-    assert wire.mesh.positions == mesh.positions
-    if mesh.wire_indices:
-        assert wire.mesh.indices == mesh.wire_indices
+    assert wire.mesh.line_count > 0
+    assert wire.mesh.positions != mesh.positions
+    x_fixed, y_fixed = _fixed_wire_axes(wire.mesh)
+    step = explorer._wire_step
+    assert x_fixed and y_fixed
+    assert all(abs(value / step - round(value / step)) <= 1e-6
+               for value in x_fixed | y_fixed)
+    # Every fixed line is spaced by the uniform axis step (no 1/2/4 quadtree cells).
+    xs = sorted(x_fixed)
+    ys = sorted(y_fixed)
+    if len(xs) > 1:
+        assert all(abs((xs[i + 1] - xs[i]) - step) <= 1e-6 for i in range(len(xs) - 1))
+    if len(ys) > 1:
+        assert all(abs((ys[i + 1] - ys[i]) - step) <= 1e-6 for i in range(len(ys) - 1))
 
     explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
     live_mesh = geometry.mesh
-    assert live_mesh is not None and wire.mesh is not None
-    assert wire.mesh.positions == live_mesh.positions
-    # The final adaptive mesh and its wireframe update together.
+    assert live_mesh is not None and wire.mesh is not None and wire.mesh.line_count > 0
+    live_x, live_y = _fixed_wire_axes(wire.mesh)
+    assert live_x and live_y
+    # The final adaptive mesh and its fixed-spacing wireframe update together.
     explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
     final_mesh = geometry.mesh
     assert final_mesh is not None and wire.mesh is not None
     assert final_mesh is not live_mesh
-    assert wire.mesh.positions == final_mesh.positions
+    assert wire.mesh.line_count > 0
+    final_x, final_y = _fixed_wire_axes(wire.mesh)
+    assert final_x and final_y
 
 
 def test_analytic_quadric_wireframe_follows_the_active_surface() -> None:

@@ -47,9 +47,24 @@ from qmlmathplot3d import (
     themes,
     transform_mesh,
     tube_mesh,
+    uniform_wireframe_mesh,
     wireframe_mesh,
 )
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
+
+
+def _uniform_parameter_lines(lo: float, hi: float, step: float) -> tuple[float, ...]:
+    """Uniform wireframe lines aligned to the 1/2/5 axis-tick grid."""
+    if not math.isfinite(step) or step <= 0.0 or hi <= lo:
+        return ()
+    eps = step * 1e-9
+    k0 = math.ceil((lo - eps) / step)
+    k1 = math.floor((hi + eps) / step)
+    values = tuple(
+        float(k * step) for k in range(k0, k1 + 1)
+        if lo - eps <= k * step <= hi + eps
+    )
+    return values or (0.5 * (lo + hi),)
 
 
 def _auto_curve_t_range(fn, extents: tuple[float, float, float],
@@ -165,6 +180,7 @@ class SurfaceExplorer(QObject):
         self._style.update(themes.resolve("default"))
         self._extent = 0.0
         self._step = 0.0
+        self._wire_step = 0.0
         self._camera_distance = 9.0
         self._yaw = 28.0
         self._pitch = 24.0
@@ -588,9 +604,10 @@ class SurfaceExplorer(QObject):
             self._error = str(exc)
             self.errorChanged.emit()
             return
-        extents, _ = camera_axis_layout(
+        extents, axis_step = camera_axis_layout(
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
+        self._wire_step = axis_step
         ex, ey, _ez = extents
         tx, ty, _tz = self._target
         self._builder = AdaptiveSurfaceBuilder(
@@ -667,9 +684,10 @@ class SurfaceExplorer(QObject):
             self.errorChanged.emit()
             return
         started = time.perf_counter()
-        extents, _ = camera_axis_layout(
+        extents, axis_step = camera_axis_layout(
             self._view_distance, 45.0, int(self._view_width), int(self._view_height),
         )
+        self._wire_step = axis_step
         ex, ey, ez = extents
         tx, ty, tz = self._target
         bounds_min = (tx - ex, ty - ey, tz - ez)
@@ -830,7 +848,19 @@ class SurfaceExplorer(QObject):
             if self._mode == "implicit" and self._quadric is not None:
                 wire_mesh = wireframe_mesh(self._mesh)
             elif self._mode == "surface":
-                wire_mesh = wireframe_mesh(self._mesh)
+                step = self._wire_step
+                if not math.isfinite(step) or step <= 0.0:
+                    step = camera_axis_layout(
+                        self._view_distance, 45.0,
+                        int(self._view_width), int(self._view_height),
+                    )[1]
+                x0, x1 = self._mesh.bounds_min[0], self._mesh.bounds_max[0]
+                y0, y1 = self._mesh.bounds_min[1], self._mesh.bounds_max[1]
+                wire_mesh = uniform_wireframe_mesh(
+                    self._mesh,
+                    x_lines=_uniform_parameter_lines(x0, x1, step),
+                    y_lines=_uniform_parameter_lines(y0, y1, step),
+                )
         self._wire_mesh = wire_mesh
         self._wire_geometry.set_mesh(
             wire_mesh if wire_mesh is not None

@@ -171,6 +171,33 @@ def test_adaptive_wireframe_uses_cell_boundaries_without_fan_spokes() -> None:
     assert len(pairs) < len(edges)
 
 
+def test_uniform_wireframe_slices_the_adaptive_mesh_at_fixed_lines() -> None:
+    from qmlmathplot3d import uniform_wireframe_mesh
+
+    mesh = adaptive_surface(_bump, x_range=(-3, 3), y_range=(-3, 3),
+                            tolerance=0.05, max_depth=5, min_depth=1)
+    wire = uniform_wireframe_mesh(mesh, x_lines=(-2.0, 0.0, 2.0),
+                                  y_lines=(-2.0, 0.0, 2.0))
+    assert wire.line_count > 0
+    assert wire.positions != mesh.positions
+    x_fixed: set[float] = set()
+    y_fixed: set[float] = set()
+    for i in range(0, len(wire.indices), 2):
+        a = wire.positions[wire.indices[i]]
+        b = wire.positions[wire.indices[i + 1]]
+        if abs(a[0] - b[0]) <= 1e-9:
+            x_fixed.add(round(a[0], 9))
+        elif abs(a[1] - b[1]) <= 1e-9:
+            y_fixed.add(round(a[1], 9))
+        else:
+            raise AssertionError(f"wireframe segment is diagonal: {a} -> {b}")
+        # The slice lies on the adaptive surface (within its approximation error).
+        assert abs(a[2] - _bump(a[0], a[1])) < 0.06
+        assert abs(b[2] - _bump(b[0], b[1])) < 0.06
+    assert x_fixed == {-2.0, 0.0, 2.0}
+    assert y_fixed == {-2.0, 0.0, 2.0}
+
+
 def test_regular_surface_is_a_fast_fixed_grid_preview() -> None:
     mesh = regular_surface(
         lambda x, y: x + y,
