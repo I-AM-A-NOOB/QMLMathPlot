@@ -258,24 +258,23 @@ The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects l
 `View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
-Optional analytic-quadric wireframe: `surface.wireframe_mesh()` emits unique quad-grid edges
-as a `Lines`-primitive mesh (paired triangles' shared diagonal omitted, unpaired triangles
-keep all edges; shared edges deduped).  `SurfaceGeometry(primitive="lines")` selects
+Wireframe: `surface.wireframe_mesh()` emits parameter-grid lines as a `Lines`-primitive
+mesh.  Analytic quadrics use unique quad-grid edges (paired triangles' shared diagonal
+omitted; shared edges deduped).  Adaptive surfaces carry `SurfaceMesh.wire_indices`
+(`AdaptiveSurfaceBuilder.mesh()` records every leaf's ring boundary, including T-junction
+midpoints) so the wireframe follows the exact adaptive cells without centre-fan spokes or
+triangle diagonals.  `SurfaceGeometry(primitive="lines")` selects
 `QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
 separate `wire_geometry` (`backendWireGeometry`) and populates it only while
-`wireframeVisible` is on: implicit mode uses the analytic quadric mesh, explicit surface
-mode builds a regular visible-range grid (`regular_surface` 24x24 live / 64x64 at rest +
-`wireframe_mesh`); other modes are empty.  QML exposes a `wireframe` checkbox in surface
-and implicit modes (`wireframeVisible`, default false); toggling rebuilds the geometry.
-The overlay model uses `wireColor` (= theme text colour) at `wireOpacity` 0.55.
-`wireframe_mesh(..., offset=..., both_sides=True)` offsets line vertices along normals by
-~2 world-pixels and emits a mirrored copy: the rest surface is adaptive and its fine
-triangles bulge above coarse grid chords on hills, which previously occluded the wire
-except at vertices (the "plus-shape" artifact); the offset clears it and the mirrored copy
-keeps the grid visible from the other side of a two-sided surface.  `Model.depthBias`
-(-2/-100/+100) did not fix the artifact for line primitives.  Screenshot check: sphere and
-`sin(x)*cos(y)` wireframes show continuous rows/columns without triangle diagonals or
-plus shapes.
+`wireframeVisible` is on, always from the currently displayed `_mesh` (live regular
+preview mesh, final adaptive mesh, or analytic quadric), with `offset=0` and no mirrored
+copy; surface and wireframe therefore share vertices/edges.  Other modes are empty.  QML
+exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
+false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
+colour) at `wireOpacity` 0.55.  `wireframe_mesh(..., offset=..., both_sides=True)` remains
+available for explicit overlays but the explorer no longer uses the normal offset/
+mirrored copies (that was a workaround for independent 64x64 rest wireframes).
+`Model.depthBias` (-2/-100/+100) did not fix occlusion for line primitives.
 
 `explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are
@@ -333,15 +332,15 @@ axis extent/ticks; orbit keeps them and lets the projected labels move.
 
 Camera-aware sampling: `adaptive_surface(..., view=CurveView3D, pixel_tolerance=…)` measures
 screen-space deviation instead of world z error; zooming in refines, zooming out coarsens.
-The explorer debounces camera changes (180 ms) into `SurfaceExplorer.setCamera` and rebuilds
+The explorer debounces camera changes (80 ms) into `SurfaceExplorer.setCamera` and rebuilds
 surfaces/curves with the current orbit view; camera-distance auto-fit is skipped for
 camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
 now "max px err" (default 1.5).
 
 Camera event refresh is split: `setCamera(..., interactive=True)` (from a 16 ms repeating
 timer while orbiting/zooming) refreshes axes/grid/labels and, when the zoom changes the
-visible range, a 32x32 regular preview surface (`regular_surface`, ~1.4 ms) so the surface
-visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (180 ms
+visible range, a 24x24 regular preview surface (`regular_surface`, ~1.4 ms) so the surface
+visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (80 ms
 after the gesture) rebuilds the full adaptive mesh once.  Full adaptive rebuilds on every
 live tick jittered fast zooms.  Parsed Python callables are cached per expression/mode.  The
 full Python tessellation (~70 ms for the default surface) is still the bottleneck, not

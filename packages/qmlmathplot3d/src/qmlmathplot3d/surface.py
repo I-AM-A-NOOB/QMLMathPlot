@@ -60,6 +60,10 @@ class SurfaceMesh:
     indices: tuple[int, ...]
     bounds_min: Point
     bounds_max: Point
+    # Optional parameter-grid line indices (two indices per line segment).  Adaptive
+    # surfaces put cell-boundary segments here so a wireframe can follow the exact mesh
+    # without triangle fan spokes; empty means derive from paired triangles.
+    wire_indices: tuple[int, ...] = ()
 
     @property
     def vertex_count(self) -> int:
@@ -389,6 +393,18 @@ class AdaptiveSurfaceBuilder:
             return index
 
         indices: list[int] = []
+        wire_indices: list[int] = []
+        wire_seen: set[tuple[int, int]] = set()
+
+        def add_wire(a: int | None, b: int | None) -> None:
+            if a is None or b is None or a == b:
+                return
+            key = (a, b) if a < b else (b, a)
+            if key in wire_seen:
+                return
+            wire_seen.add(key)
+            wire_indices.extend((a, b))
+
         n = self.n
         for leaf in _leaves(self._root):
             step = n >> leaf.level
@@ -415,6 +431,8 @@ class AdaptiveSurfaceBuilder:
             ring = [vertex(px, py) for px, py in boundary]
             if any(v is None for v in ring):
                 continue
+            for k, a in enumerate(ring):
+                add_wire(a, ring[(k + 1) % len(ring)])
             if h == 0:
                 if len(ring) == 4:
                     a, b, c, d = ring
@@ -438,6 +456,7 @@ class AdaptiveSurfaceBuilder:
         return SurfaceMesh(
             tuple(positions), tuple(normals), tuple(indices),
             (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)),
+            tuple(wire_indices),
         )
 
     @property
@@ -546,59 +565,63 @@ def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
 
 def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
                    both_sides: bool = False) -> SurfaceMesh:
-    """Return the unique edge lines of a triangle mesh as a Lines-primitive mesh.
+    """Return parameter-grid lines from a triangle mesh as a Lines-primitive mesh.
 
-    For paired triangles forming a quad (the analytic quadric parameter grids use
-    ``(a, b, d, a, d, c)`` blocks) the shared diagonal is omitted, leaving the parameter
-    rows/columns visible as Matplotlib's ``plot_surface(edgecolor=...)`` would show them.
-    Unpaired triangles fall back to all three edges.  Shared edges are emitted once.
+    Meshes carrying ``wire_indices`` (adaptive surfaces) expose their cell-boundary
+    segments directly, keeping longitude/latitude lines without triangle fan spokes.
+    Otherwise paired triangles forming a quad (analytic quadric parameter grids use
+    ``(a, b, d, a, d, c)`` blocks) omit the shared diagonal; unpaired triangles fall back
+    to all three edges.  Shared edges are emitted once.
 
-    ``offset`` displaces the line vertices along the mesh normals.  With
-    ``both_sides=True`` both ``+offset`` and ``-offset`` copies are emitted: the front
-    overlay clears a refined surface's bulge on convex regions and the mirrored copy keeps
-    the grid visible when the camera is on the other side of a two-sided surface.
+    ``offset``/``both_sides`` are kept for callers that need an explicit overlay offset;
+    the explorer's default wireframe uses ``offset=0`` so it follows the surface exactly.
     """
-    indices = mesh.indices
-    n = len(indices)
-    if n == 0:
+    if mesh.wire_indices:
+        lines = list(mesh.wire_indices)
+    else:
+        indices = mesh.indices
+        n = len(indices)
+        if n == 0:
+            return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        seen: set[tuple[int, int]] = set()
+        lines: list[int] = []
+
+        def add(a: int, b: int) -> None:
+            if a == b:
+                return
+            key = (a, b) if a < b else (b, a)
+            if key in seen:
+                return
+            seen.add(key)
+            lines.extend((a, b))
+
+        def add_triangle(ia: int, ib: int, ic: int) -> None:
+            add(ia, ib)
+            add(ib, ic)
+            add(ic, ia)
+
+        i = 0
+        while i + 5 < n:
+            t1 = (indices[i], indices[i + 1], indices[i + 2])
+            t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
+            shared = [v for v in t1 if v in t2]
+            if len(shared) == 2:
+                s0, s1 = shared
+                for tri in (t1, t2):
+                    for k in range(3):
+                        a, b = tri[k], tri[(k + 1) % 3]
+                        if (a == s0 and b == s1) or (a == s1 and b == s0):
+                            continue
+                        add(a, b)
+            else:
+                add_triangle(*t1)
+                add_triangle(*t2)
+            i += 6
+        while i + 2 < n:
+            add_triangle(indices[i], indices[i + 1], indices[i + 2])
+            i += 3
+    if not lines:
         return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-    seen: set[tuple[int, int]] = set()
-    lines: list[int] = []
-
-    def add(a: int, b: int) -> None:
-        if a == b:
-            return
-        key = (a, b) if a < b else (b, a)
-        if key in seen:
-            return
-        seen.add(key)
-        lines.extend((a, b))
-
-    def add_triangle(ia: int, ib: int, ic: int) -> None:
-        add(ia, ib)
-        add(ib, ic)
-        add(ic, ia)
-
-    i = 0
-    while i + 5 < n:
-        t1 = (indices[i], indices[i + 1], indices[i + 2])
-        t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
-        shared = [v for v in t1 if v in t2]
-        if len(shared) == 2:
-            s0, s1 = shared
-            for tri in (t1, t2):
-                for k in range(3):
-                    a, b = tri[k], tri[(k + 1) % 3]
-                    if (a == s0 and b == s1) or (a == s1 and b == s0):
-                        continue
-                    add(a, b)
-        else:
-            add_triangle(*t1)
-            add_triangle(*t2)
-        i += 6
-    while i + 2 < n:
-        add_triangle(indices[i], indices[i + 1], indices[i + 2])
-        i += 3
     if offset == 0.0:
         return SurfaceMesh(mesh.positions, mesh.normals, tuple(lines),
                            mesh.bounds_min, mesh.bounds_max)

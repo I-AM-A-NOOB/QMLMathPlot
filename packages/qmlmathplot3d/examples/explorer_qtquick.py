@@ -144,7 +144,6 @@ class SurfaceExplorer(QObject):
     themeChanged = Signal()
     styleChanged = Signal()
     wireframeChanged = Signal()
-    fastPreviewChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
@@ -158,7 +157,6 @@ class SurfaceExplorer(QObject):
         self._wire_geometry = wire_geometry
         self._wireframe_visible = False
         self._wire_mesh = None
-        self._fast_preview = True
         self._axis_geometries = axis_geometries or {}
         self._tick_geometries = tick_geometries or {}
         self._labels: list[dict[str, object]] = []
@@ -345,21 +343,6 @@ class SurfaceExplorer(QObject):
     def cameraDistance(self) -> float:
         return self._camera_distance
 
-    @Property(bool, notify=fastPreviewChanged)
-    def fastPreview(self) -> bool:
-        """Use a coarse fixed-grid preview while the camera is moving."""
-        return self._fast_preview
-
-    @fastPreview.setter
-    def fastPreview(self, enabled: bool) -> None:
-        enabled = bool(enabled)
-        if enabled == self._fast_preview:
-            return
-        self._fast_preview = enabled
-        self.fastPreviewChanged.emit()
-        if not enabled and self._needs_refine:
-            self._rebuild(live=False)
-
     @Property(bool, notify=wireframeChanged)
     def wireframeVisible(self) -> bool:
         return self._wireframe_visible
@@ -522,12 +505,12 @@ class SurfaceExplorer(QObject):
         self._view_width, self._view_height = width, height
         self._target = target
         if interactive:
-            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  With
-            # fastPreview the surface zoom gets a cheap fixed-grid preview, implicit a
-            # capped MC grid, and curves a lighter tube; full quality rebuilds when the
-            # gesture settles.  Turning fastPreview off does the full rebuild in place.
+            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  Surface
+            # zoom gets a cheap fixed-grid preview; implicit uses a capped MC grid; the
+            # curve resamples adaptively.  Full-quality rebuild happens when the gesture
+            # settles.
             if scale_changed:
-                self._rebuild(live=self._fast_preview)
+                self._rebuild(live=True)
             elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return
@@ -637,7 +620,7 @@ class SurfaceExplorer(QObject):
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
-        self._refresh_wireframe(live=False)
+        self._refresh_wireframe()
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
@@ -830,7 +813,7 @@ class SurfaceExplorer(QObject):
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
-        self._refresh_wireframe(live=live)
+        self._refresh_wireframe()
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
@@ -838,40 +821,16 @@ class SurfaceExplorer(QObject):
         self.errorChanged.emit()
         self.statsChanged.emit()
 
-    def _refresh_wireframe(self, *, live: bool) -> None:
-        """Rebuild the optional line overlay; offset along normals so a refined surface
-        cannot occlude coarse grid chords on convex regions (the plus-shape artifact)."""
+    def _refresh_wireframe(self) -> None:
+        """Rebuild the optional wireframe from the currently displayed surface mesh."""
         if self._wire_geometry is None:
             return
         wire_mesh = None
-        if self._wireframe_visible:
-            world_per_pixel = (
-                2.0 * self._view_distance * math.tan(math.radians(45.0) * 0.5)
-                / max(1.0, self._view_height)
-            )
-            offset = 2.0 * world_per_pixel
-            if self._mode == "implicit" and self._quadric is not None and self._mesh is not None:
-                wire_mesh = wireframe_mesh(self._mesh, offset=offset, both_sides=True)
+        if self._wireframe_visible and self._mesh is not None:
+            if self._mode == "implicit" and self._quadric is not None:
+                wire_mesh = wireframe_mesh(self._mesh)
             elif self._mode == "surface":
-                try:
-                    fn = self._callable_for_current()
-                except Exception:
-                    fn = None
-                if fn is not None:
-                    extents, _ = camera_axis_layout(
-                        self._view_distance, 45.0, int(self._view_width),
-                        int(self._view_height),
-                    )
-                    ex, ey, _ = extents
-                    tx, ty, _ = self._target
-                    resolution = 24 if live else 64
-                    surface_wire = regular_surface(
-                        fn,
-                        x_range=(tx - ex, tx + ex),
-                        y_range=(ty - ey, ty + ey),
-                        resolution=resolution,
-                    )
-                    wire_mesh = wireframe_mesh(surface_wire, offset=offset, both_sides=True)
+                wire_mesh = wireframe_mesh(self._mesh)
         self._wire_mesh = wire_mesh
         self._wire_geometry.set_mesh(
             wire_mesh if wire_mesh is not None

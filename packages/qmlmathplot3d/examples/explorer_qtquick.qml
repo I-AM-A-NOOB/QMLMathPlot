@@ -177,7 +177,7 @@ ApplicationWindow {
     // Once the gesture stops, refine the adaptive surface/curve for the final camera.
     Timer {
         id: refineTimer
-        interval: 180
+        interval: 80
         repeat: false
         onTriggered: {
             window.cameraDirty = false;
@@ -337,13 +337,6 @@ ApplicationWindow {
                 text: "wireframe"
                 checked: explorer.wireframeVisible
                 onToggled: explorer.wireframeVisible = checked
-            }
-            CheckBox {
-                id: fastPreviewCheck
-                objectName: "fastPreviewCheck"
-                text: "fast preview"
-                checked: explorer.fastPreview
-                onToggled: explorer.fastPreview = checked
             }
             Button {
                 text: "Reset view"

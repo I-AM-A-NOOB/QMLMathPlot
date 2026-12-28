@@ -78,26 +78,6 @@ def test_curve_resamples_on_zoom_and_keeps_on_rotation() -> None:
     assert geometry.mesh is refined
 
 
-def test_fast_preview_can_be_disabled_for_full_quality_movement() -> None:
-    module = _explorer_module()
-    geometry = _Geometry()
-    explorer = module.SurfaceExplorer(geometry)
-    explorer.rebuild()
-    initial = geometry.mesh
-    assert initial is not None
-    assert explorer.fastPreview is True
-
-    explorer.fastPreview = False
-    assert explorer.fastPreview is False
-    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
-    full = geometry.mesh
-    assert full is not initial and full is not None
-    # Interactive full-quality rebuild already settles; the release tick must not
-    # swap in a different coarse/fine mesh.
-    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
-    assert geometry.mesh is full
-
-
 def test_implicit_live_preview_is_capped_then_refined() -> None:
     module = _explorer_module()
     geometry = _Geometry()
@@ -453,6 +433,31 @@ def test_curve_range_validation_keeps_previous_mesh_and_reports_error() -> None:
     assert explorer.curveTMin == pytest.approx(-0.5)
     assert explorer.curveTMax == pytest.approx(0.5)
     assert geometry.mesh is not before
+
+
+def test_surface_wireframe_is_generated_from_the_active_mesh() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    wire = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, wire_geometry=wire)
+    explorer.rebuild()
+    explorer.wireframeVisible = True
+    mesh = geometry.mesh
+    assert mesh is not None and wire.mesh is not None
+    assert wire.mesh.positions == mesh.positions
+    if mesh.wire_indices:
+        assert wire.mesh.indices == mesh.wire_indices
+
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    live_mesh = geometry.mesh
+    assert live_mesh is not None and wire.mesh is not None
+    assert wire.mesh.positions == live_mesh.positions
+    # The final adaptive mesh and its wireframe update together.
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    final_mesh = geometry.mesh
+    assert final_mesh is not None and wire.mesh is not None
+    assert final_mesh is not live_mesh
+    assert wire.mesh.positions == final_mesh.positions
 
 
 def test_analytic_quadric_wireframe_follows_the_active_surface() -> None:

@@ -154,6 +154,23 @@ def test_incremental_builder_refines_across_steps_and_view_changes() -> None:
     assert max(_edge_counts(fine).values()) <= 2
 
 
+def test_adaptive_wireframe_uses_cell_boundaries_without_fan_spokes() -> None:
+    from qmlmathplot3d import wireframe_mesh
+
+    mesh = adaptive_surface(_bump, x_range=(-3, 3), y_range=(-3, 3),
+                            tolerance=0.05, max_depth=4, min_depth=1)
+    assert mesh.wire_indices
+    wire = wireframe_mesh(mesh)
+    assert wire.positions == mesh.positions
+    assert wire.indices == mesh.wire_indices
+    edges = set(_edge_counts(mesh))
+    pairs = [tuple(sorted(wire.indices[i:i + 2])) for i in range(0, len(wire.indices), 2)]
+    assert pairs and len(pairs) == len(set(pairs))
+    assert set(pairs) <= edges
+    # Cell-boundary lines omit the interior centre-fan spokes (and triangle diagonals).
+    assert len(pairs) < len(edges)
+
+
 def test_regular_surface_is_a_fast_fixed_grid_preview() -> None:
     mesh = regular_surface(
         lambda x, y: x + y,
