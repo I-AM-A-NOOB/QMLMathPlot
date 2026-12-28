@@ -268,9 +268,13 @@ grid plane (`axes.grid`), grid/axis/tick colours and widths, tick length, text/f
 line width and `axes.prop_cycle`.  The built-in `default` sheet resolves with `grid=True`
 so the GGB z=0 plane stays visible by default; other sheets can hide it via `axes.grid`.
 `SurfaceExplorer` exposes camelCase style properties (`backgroundColor`, `gridVisible`,
-`gridColor`, `axisColor`, `tickColor`, `textColor`, `fontPixelSize`, `objectColor`, …),
-`theme`/`setTheme()`, `availableThemes`, and a toolbar picker; changing a theme rebuilds
-axis/tick/label geometry for widths and updates QML material colours through `styleChanged`.
+`gridColor`, `gridStyle`, `axisColor`, `tickColor`, `textColor`, `fontPixelSize`,
+`objectColor`, …), `theme`/`setTheme()`, `availableThemes`, and a toolbar picker; changing
+a theme rebuilds axis/tick/label/grid geometry for widths and line style and updates QML
+material colours through `styleChanged`.  `grid_mesh(..., line_style=...)` implements
+Matplotlib's `-`/`--`/`:`/`-.` grid styles using short bar dashes (themes `bmh` and
+`classic` exercise dashed/dotted grids); the style is part of the explorer's layout
+cache key.
 The QML scene has no per-axis X/Y/Z colours anymore: all axes use `axisColor` and all ticks
 `tickColor`.
 

@@ -222,29 +222,83 @@ def axis_ticks_meshes(extent: float | tuple[float, float, float] = 3.0, *,
     }
 
 
+def _dash_pattern(style: str) -> tuple[tuple[float, float], ...]:
+    """Repeat distances for a Matplotlib linestyle, as fractions of the tick step."""
+    if style in ("", "solid", "-"):
+        return ()
+    if style in ("--", "dashed"):
+        return ((0.14, 0.10),)
+    if style in (":", "dotted"):
+        return ((0.025, 0.08),)
+    if style in ("-.", "dashdot"):
+        return ((0.14, 0.06), (0.025, 0.06))
+    return ()
+
+
+def _dash_segments(p0: Point, p1: Point, step: float,
+                   pattern: tuple[tuple[float, float], ...]) -> list[tuple[Point, Point]]:
+    if not pattern:
+        return [(p0, p1)]
+    dx, dy, dz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+    length = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if length <= 1e-12:
+        return []
+    segments: list[tuple[Point, Point]] = []
+    distance = 0.0
+    pattern_index = 0
+    draw = True
+    while distance < length - 1e-12:
+        dash, gap = pattern[pattern_index]
+        span = max(1e-9, step * (dash if draw else gap))
+        end = min(length, distance + span)
+        if draw:
+            t0, t1 = distance / length, end / length
+            segments.append((
+                (p0[0] + dx * t0, p0[1] + dy * t0, p0[2] + dz * t0),
+                (p0[0] + dx * t1, p0[1] + dy * t1, p0[2] + dz * t1),
+            ))
+        distance = end
+        if draw:
+            draw = False
+        else:
+            draw = True
+            pattern_index = (pattern_index + 1) % len(pattern)
+    return segments
+
+
 def grid_mesh(extent: float | tuple[float, float, float] = 3.0, *, step: float = 1.0,
               radius: float = 0.004,
-              center: Point = (0.0, 0.0, 0.0)) -> SurfaceMesh:
-    """Return the z=0 grid lines over the visible x/y range around ``center``."""
+              center: Point = (0.0, 0.0, 0.0),
+              line_style: str = "-") -> SurfaceMesh:
+    """Return the z=0 grid lines over the visible x/y range around ``center``.
+
+    ``line_style`` mirrors Matplotlib's ``grid.linestyle``; dashed/dotted grids emit thin
+    bar dashes rather than one continuous tube, so the theme's line style is visible in
+    the 3-D view as well.
+    """
     ex, ey, _ = _extents3(extent)
     if step <= 0.0:
         raise ValueError("step must be positive")
     cx, cy, _cz = (float(v) for v in center)
     x0, x1 = cx - ex, cx + ex
     y0, y1 = cy - ey, cy + ey
-    segments: list[tuple[Point, Point]] = []
+    raw_segments: list[tuple[Point, Point]] = []
     kx0 = int(math.ceil(x0 / step - 1e-9))
     kx1 = int(math.floor(x1 / step + 1e-9))
     for k in range(kx0, kx1 + 1):
         if k == 0:
             continue
-        segments.append(((k * step, y0, 0.0), (k * step, y1, 0.0)))
+        raw_segments.append(((k * step, y0, 0.0), (k * step, y1, 0.0)))
     ky0 = int(math.ceil(y0 / step - 1e-9))
     ky1 = int(math.floor(y1 / step + 1e-9))
     for k in range(ky0, ky1 + 1):
         if k == 0:
             continue
-        segments.append(((x0, k * step, 0.0), (x1, k * step, 0.0)))
+        raw_segments.append(((x0, k * step, 0.0), (x1, k * step, 0.0)))
+    pattern = _dash_pattern(line_style)
+    segments: list[tuple[Point, Point]] = []
+    for p0, p1 in raw_segments:
+        segments.extend(_dash_segments(p0, p1, step, pattern))
     return bar_mesh(segments, radius)
 
 

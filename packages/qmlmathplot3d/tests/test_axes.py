@@ -61,6 +61,18 @@ def test_labels_are_mapped_from_z_up_math_to_y_up_scene() -> None:
     assert by_text["z"]["sz"] == pytest.approx(0.0)
 
 
+def test_grid_linestyle_draws_dashes_and_dots() -> None:
+    solid = grid_mesh(2.0, step=1.0, radius=0.01)
+    dashed = grid_mesh(2.0, step=1.0, radius=0.01, line_style="--")
+    dotted = grid_mesh(2.0, step=1.0, radius=0.01, line_style=":")
+    assert dashed.vertex_count > solid.vertex_count * 2
+    assert dotted.vertex_count > dashed.vertex_count
+    assert dashed.bounds_min[2] == pytest.approx(solid.bounds_min[2])
+    assert dashed.bounds_max[2] == pytest.approx(solid.bounds_max[2])
+    # Dashes do not close across the line: the dashed mesh has more separate tubes.
+    assert dotted.triangle_count > 0
+
+
 def test_bar_mesh_rejects_bad_parameters() -> None:
     with pytest.raises(ValueError):
         bar_mesh([], 0.0)

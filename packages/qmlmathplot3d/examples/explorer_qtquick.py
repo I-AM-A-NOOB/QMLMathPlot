@@ -390,6 +390,10 @@ class SurfaceExplorer(QObject):
         return float(self._style_value("grid_width"))
 
     @Property(str, notify=styleChanged)
+    def gridStyle(self) -> str:
+        return str(self._style_value("grid_style"))
+
+    @Property(str, notify=styleChanged)
     def axisColor(self) -> str:
         return str(self._style_value("axis_color"))
 
@@ -810,14 +814,17 @@ class SurfaceExplorer(QObject):
         tick_length = world_per_pixel * max(2.0, self.tickLength)
         grid_radius = world_per_pixel * max(0.35, self.gridWidth * 0.5)
         center = (tx, ty, tz)
-        layout = (extents, step, center, axis_radius, tick_radius, tick_length, grid_radius)
+        grid_style = self.gridStyle
+        layout = (extents, step, center, axis_radius, tick_radius, tick_length, grid_radius,
+                  grid_style)
         if layout != self._layout:
             self._layout = layout
             self._extent = max(extents)
             self._step = step
             if self._grid_geometry is not None:
                 self._grid_geometry.set_mesh(
-                    grid_mesh(extents, step=step, radius=grid_radius, center=center))
+                    grid_mesh(extents, step=step, radius=grid_radius, center=center,
+                              line_style=grid_style))
             axes = axes_meshes(extents, axis_radius=axis_radius, center=center)
             ticks = axis_ticks_meshes(extents, step=step, tick_radius=tick_radius,
                                       tick_length=tick_length, center=center)
