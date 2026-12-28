@@ -318,3 +318,70 @@ def test_curve_mode_mesh_uses_the_ggb_brush_budget() -> None:
     # previously the auto-range expanded to +-25 and the 16-side tube exceeded 12k tris.
     assert mesh.triangle_count < 6000
     assert mesh.triangle_count % (8 * 2) == 0
+
+
+def test_curve_explicit_parameter_interval_takes_precedence() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("curve")
+    auto_mesh = geometry.mesh
+    assert auto_mesh is not None
+    # Default helix z = t/3 spans +-2pi/3 with the bounded auto window.
+    assert auto_mesh.bounds_max[2] > 1.0
+
+    explorer.set_curve_range(-0.75, 0.75)
+    explicit = geometry.mesh
+    assert explicit is not None and explicit is not auto_mesh
+    assert explicit.bounds_max[2] == pytest.approx(0.25, abs=0.02)
+    assert explicit.bounds_min[2] == pytest.approx(-0.25, abs=0.02)
+    assert explorer.curveTMin == pytest.approx(-0.75)
+    assert explorer.curveTMax == pytest.approx(0.75)
+
+    # Clearing goes back to the bounded auto window.
+    explorer.set_curve_range(None, None)
+    restored = geometry.mesh
+    assert restored is not None and restored.bounds_max[2] > 1.0
+
+
+def test_curve_explicit_range_does_not_grow_triangles_with_zoom() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("curve")
+    explorer.set_curve_range(-math.pi, math.pi)
+    near = geometry.mesh
+    assert near is not None
+    explorer.setCamera(28.0, 24.0, 0.05, 900.0, 700.0, interactive=False)
+    zoomed = geometry.mesh
+    assert zoomed is not None
+    # Same explicit interval: the plotter's division/bisection budget bounds the mesh.
+    assert zoomed.triangle_count <= near.triangle_count * 2
+
+
+def test_curve_range_validation_keeps_previous_mesh_and_reports_error() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("curve")
+    explorer.set_curve_range(-1.0, 1.0)
+    before = geometry.mesh
+    assert before is not None
+
+    with pytest.raises(ValueError):
+        explorer.set_curve_range(2.0, -2.0)
+    with pytest.raises(ValueError):
+        explorer.set_curve_range(-1.0, None)
+    assert geometry.mesh is before
+    assert explorer.curveTMin == pytest.approx(-1.0)
+
+    # drawInput is the QML path: an invalid string shows the error, keeps state/mesh.
+    explorer.drawInput("cos(t), sin(t), t / 3", "2", "-2")
+    assert "t min" in explorer.error
+    assert geometry.mesh is before
+    assert explorer.curveTMin == pytest.approx(-1.0)
+    explorer.drawInput("cos(t), sin(t), t / 3", "-0.5", "0.5")
+    assert explorer.error == ""
+    assert explorer.curveTMin == pytest.approx(-0.5)
+    assert explorer.curveTMax == pytest.approx(0.5)
+    assert geometry.mesh is not before

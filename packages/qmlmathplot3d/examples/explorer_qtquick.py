@@ -136,6 +136,7 @@ class SurfaceExplorer(QObject):
     rangeChanged = Signal()
     labelsChanged = Signal()
     cameraDistanceChanged = Signal()
+    curveRangeChanged = Signal()
     themeChanged = Signal()
     styleChanged = Signal()
 
@@ -170,6 +171,10 @@ class SurfaceExplorer(QObject):
         self._tolerance = 1.5
         self._max_depth = 7
         self._resolution = 25
+        # Optional explicit parameter interval for curve mode (GGB Curve() always
+        # carries one); None means the bounded auto window below.
+        self._curve_t_min: float | None = None
+        self._curve_t_max: float | None = None
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0
@@ -192,6 +197,81 @@ class SurfaceExplorer(QObject):
     @Property(str, notify=modeChanged)
     def mode(self) -> str:
         return self._mode
+
+    @Property("QVariant", notify=curveRangeChanged)
+    def curveTMin(self) -> float | None:
+        """Explicit curve parameter minimum, or null for the bounded auto window."""
+        return self._curve_t_min
+
+    @Property("QVariant", notify=curveRangeChanged)
+    def curveTMax(self) -> float | None:
+        """Explicit curve parameter maximum, or null for the bounded auto window."""
+        return self._curve_t_max
+
+    @staticmethod
+    def _parse_curve_bound_text(text: str) -> float | None:
+        value = text.strip()
+        if not value or value.lower() == "auto":
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("t bounds must be finite")
+        return number
+
+    @staticmethod
+    def _validate_curve_bounds(lo: float | None, hi: float | None) -> tuple[float | None, float | None]:
+        if lo is None and hi is None:
+            return None, None
+        if lo is None or hi is None:
+            raise ValueError("enter both t min and t max, or leave both blank for auto")
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            raise ValueError("t bounds must be finite")
+        if lo >= hi:
+            raise ValueError("t min must be less than t max")
+        return float(lo), float(hi)
+
+    def _apply_curve_bounds(self, lo: float | None, hi: float | None) -> bool:
+        lo, hi = self._validate_curve_bounds(lo, hi)
+        if (lo, hi) == (self._curve_t_min, self._curve_t_max):
+            return False
+        self._curve_t_min, self._curve_t_max = lo, hi
+        self.curveRangeChanged.emit()
+        return True
+
+    def set_curve_range(self, lo: float | None, hi: float | None) -> None:
+        """Set (or clear with ``None, None``) the explicit curve parameter interval.
+
+        ``plot_curve3d`` still enforces its fixed initial division count and max-depth
+        bisection budget, so an explicit interval cannot make the mesh grow with zoom.
+        """
+        self._apply_curve_bounds(lo, hi)
+        if self._mode == "curve":
+            self.rebuild()
+
+    @Slot(str, str, str)
+    def drawInput(self, expression: str, t_min: str, t_max: str) -> None:
+        """QML Draw/Enter entry point: validate the range and expression atomically."""
+        bounds_changed = False
+        if self._mode == "curve":
+            try:
+                lo = self._parse_curve_bound_text(t_min)
+                hi = self._parse_curve_bound_text(t_max)
+                lo, hi = self._validate_curve_bounds(lo, hi)
+            except Exception as exc:
+                self._error = str(exc)
+                self.errorChanged.emit()
+                return
+            if (lo, hi) != (self._curve_t_min, self._curve_t_max):
+                self._curve_t_min, self._curve_t_max = lo, hi
+                bounds_changed = True
+        text = expression.strip()
+        expression_changed = text != self._expression
+        if expression_changed:
+            self._expression = text
+            self.expressionChanged.emit()
+        if bounds_changed:
+            self.curveRangeChanged.emit()
+        self.rebuild()
 
     @Property(int, notify=resolutionChanged)
     def resolution(self) -> int:
@@ -626,7 +706,10 @@ class SurfaceExplorer(QObject):
             mesh = clip_mesh(mesh, bounds_min, bounds_max)
         elif self._mode == "curve":
             view = self._camera_view()
-            t_range = _auto_curve_t_range(fn, extents, center=(tx, ty, tz))
+            if self._curve_t_min is not None and self._curve_t_max is not None:
+                t_range = (self._curve_t_min, self._curve_t_max)
+            else:
+                t_range = _auto_curve_t_range(fn, extents, center=(tx, ty, tz))
             if live:
                 operations = plot_curve3d(
                     fn, t_range, view,

@@ -116,7 +116,9 @@ ApplicationWindow {
     }
 
     function draw() {
-        explorer.setExpression(expressionField.text);
+        // GGB Curve() always carries an explicit parameter interval; the two fields are
+        // optional in this demo (blank = bounded auto range).
+        explorer.drawInput(expressionField.text, tMinField.text, tMaxField.text);
         window.updateStatus();
     }
 
@@ -254,6 +256,25 @@ ApplicationWindow {
                     : explorer.mode === "parabola"
                     ? "p: 1"
                     : "x,y expression: sin(x)*cos(y) …"
+                onAccepted: window.draw()
+            }
+            Label { text: "t ∈"; visible: explorer.mode === "curve" }
+            TextField {
+                id: tMinField
+                objectName: "curveTMinField"
+                visible: explorer.mode === "curve"
+                Layout.preferredWidth: 72
+                placeholderText: "t min (auto)"
+                text: explorer.curveTMin === null ? "" : String(explorer.curveTMin)
+                onAccepted: window.draw()
+            }
+            TextField {
+                id: tMaxField
+                objectName: "curveTMaxField"
+                visible: explorer.mode === "curve"
+                Layout.preferredWidth: 72
+                placeholderText: "t max (auto)"
+                text: explorer.curveTMax === null ? "" : String(explorer.curveTMax)
                 onAccepted: window.draw()
             }
             Button { text: "Draw"; onClicked: window.draw() }
@@ -558,6 +579,7 @@ ApplicationWindow {
                   + "· surface mode: max px err = screen-space error vs the centre-fan triangles (smaller = finer)\n"
                   + "· surface mode: max depth = quadtree refinement limit (2^depth cells per axis at most)\n"
                   + "· implicit mode: F(x,y,z)=0 marching cubes; GGB rule ~40 px/cell, capped at max cells (25)\n"
+                  + "· curve mode: t min/t max are optional (blank = bounded ±2π auto range)\n"
                   + "· circle mode: analytic conic path with GGB longitude formula (~round at every zoom)\n"
                   + "· the surface is generated on the CPU and uploaded as a triangle mesh\n"
         }

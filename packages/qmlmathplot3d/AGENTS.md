@@ -225,6 +225,15 @@ branch/curve, not the old `calc_arc_longitudes * 4` up to 512).  The explorer's
 window with zoom was the count explosion: default helix t ∈ ±25 / 16-side tube gave 12,960
 triangles, now t ∈ ±2π / 8 sides gives 4,384; hyperbola 24,128 → 2,048; parabola
 8,192 → 1,024. Deep zoom no longer doubles circle longitude to 1024.
+
+The explorer's curve mode also accepts an explicit parameter interval (`t ∈ [min, max]`
+fields, `SurfaceExplorer.curveTMin`/`curveTMax` and `set_curve_range(lo, hi)`), mirroring
+GGB's `Curve(..., t, tmin, tmax)`: blank means the bounded auto window; one blank bound or
+`min >= max` is rejected without replacing the current mesh. The QML Draw/Enter path calls
+`drawInput(expression, tMin, tMax)` so validation and rebuild happen once. `plot_curve3d`
+keeps its fixed `min_sample_points` and max-depth bisection budget for any explicit range,
+so an explicit interval does not reintroduce zoom-dependent triangle growth; the clipping
+box still trims the world-space path after sampling.
 `CurveView3D` is a pure math-coordinate perspective camera used only for sampling/tube
 width; `tube_mesh()` builds a camera-width-aware radial tube (parallel-transport frame,
 outward winding) as a `SurfaceMesh`, so the existing `SurfaceGeometry`/`QQuick3DGeometry`
