@@ -400,9 +400,18 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   outside the cube's bounding sphere draws only the visible longitude arc/latitude rows,
   and a sphere whose surface cannot meet the cube is empty. GGB draws ellipsoids in full,
   so non-spherical ellipsoids keep the full mesh and are trimmed by `clip_mesh`.
-- **Remaining GGB quadric special cases**: none of the core analytic families; rotated
-  quadrics still fall back to Marching Cubes. Do not route a recognised sphere/ellipsoid
-  through `implicit_surface` again.
+- **Rotated quadrics**: `symmetric_eigen_3x3` (in `quadrics.py`) diagonalizes the
+  quadratic form; the explorer's `_general_quadric` builds principal-axis canonical
+  descriptors and appends the right-handed rotation. `_rotated_quadric_mesh` projects the
+  clipping cube into the local frame, runs the existing canonical generator at `axis=2`
+  (local center 0) with those local bounds, then `transform_mesh` rotates/translates
+  positions and normals; the existing world-space `clip_mesh` trims the result. Handles
+  rotated ellipsoids, one/two-sheet hyperboloids, cones, elliptic/hyperbolic paraboloids,
+  elliptic/hyperbolic cylinders and parabolic cylinders. Axis-aligned descriptors keep
+  their old tuple shapes; rotated descriptors append `(e0, e1, e2)` as the last item.
+- **Remaining GGB quadric special cases**: rank-0 linear/plane and degenerate pair-of-
+  planes forms still fall back to Marching Cubes. Do not route a recognised sphere/
+  ellipsoid through `implicit_surface` again.
 - **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
   adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.
 

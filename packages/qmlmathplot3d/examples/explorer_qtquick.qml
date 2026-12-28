@@ -27,7 +27,8 @@ ApplicationWindow {
         "x*x + y*y + z*z - 1",
         "x*x/4 + y*y/4 + z*z - 1",
         "x*x - y*y - z*z",
-        "x*x + y*y - z*z"
+        "x*x + y*y - z*z",
+        "x*x + x*y + y*y + z*z - 1"
     ]
     readonly property var curveSamples: [
         "cos(t), sin(t), t / 3",

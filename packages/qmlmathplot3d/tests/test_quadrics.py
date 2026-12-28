@@ -96,6 +96,30 @@ def test_axis_aligned_quadric_meshes_are_finite_and_cover_the_visible_box() -> N
         assert all(math.isfinite(v) for n in mesh.normals for v in n)
 
 
+def test_eigen_decomposition_and_rigid_mesh_transform() -> None:
+    from qmlmathplot3d import SurfaceMesh, symmetric_eigen_3x3, transform_mesh
+
+    matrix = ((2.0, 1.0, 0.0), (1.0, 2.0, 1.0), (0.0, 1.0, 2.0))
+    values, basis = symmetric_eigen_3x3(matrix)
+    # Orthonormal, right-handed eigenvectors, A e_i = lambda_i e_i.
+    for i, e in enumerate(basis):
+        assert sum(c * c for c in e) == pytest.approx(1.0)
+        for j in range(i):
+            assert sum(e[k] * basis[j][k] for k in range(3)) == pytest.approx(0.0, abs=1e-10)
+        product = [sum(matrix[r][c] * e[c] for c in range(3)) for r in range(3)]
+        assert product == pytest.approx([values[i] * e[r] for r in range(3)], abs=1e-9)
+    assert sum(basis[0][k] * (basis[1][(k + 1) % 3] * basis[2][(k + 2) % 3]
+                              - basis[1][(k + 2) % 3] * basis[2][(k + 1) % 3])
+               for k in range(3)) == pytest.approx(1.0)
+
+    rotation = ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+    mesh = SurfaceMesh(((1.0, 0.0, 0.0),), ((0.0, 1.0, 0.0),), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    moved = transform_mesh(mesh, rotation, (2.0, 3.0, 4.0))
+    # column basis e0=(0,1,0), e1=(0,0,1), e2=(1,0,0): (1,0,0) -> (2,4,4)
+    assert moved.positions[0] == pytest.approx((2.0, 4.0, 4.0))
+    assert moved.normals[0] == pytest.approx((0.0, 0.0, 1.0))
+
+
 def test_clip_mesh_trims_analytic_quadrics_to_the_clipping_cube() -> None:
     from qmlmathplot3d import clip_mesh
 

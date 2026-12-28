@@ -42,7 +42,9 @@ from qmlmathplot3d import (
     plot_curve3d,
     regular_surface,
     sphere_mesh,
+    symmetric_eigen_3x3,
     themes,
+    transform_mesh,
     tube_mesh,
 )
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
@@ -643,7 +645,12 @@ class SurfaceExplorer(QObject):
                 view = self._camera_view()
                 kind = quadric[0]
                 longitude = 32 if live else None
-                if kind == "ellipsoid":
+                rotation = _quadric_rotation(quadric)
+                if rotation is not None:
+                    mesh = _rotated_quadric_mesh(
+                        quadric[:-1], rotation, view, bounds_min, bounds_max, longitude,
+                    )
+                elif kind == "ellipsoid":
                     _, center, radii = quadric
                     if (max(radii) - min(radii)
                             <= 1e-9 * max(1.0, max(radii))):
@@ -858,12 +865,220 @@ def _ellipsoid_from_expression(text: str):
 _AXIS_BASIS = {0: (1, 2, 0), 1: (2, 0, 1), 2: (0, 1, 2)}
 
 
+def _dot3(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross3(a: tuple[float, float, float],
+            b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _det3(basis: tuple[tuple[float, float, float], ...]) -> float:
+    return _dot3(basis[0], _cross3(basis[1], basis[2]))
+
+
+def _project_basis(lin: tuple[float, float, float],
+                   basis: tuple[tuple[float, float, float], ...]) -> tuple[float, ...]:
+    return tuple(_dot3(e, lin) for e in basis)
+
+
+def _combine_basis(basis: tuple[tuple[float, float, float], ...],
+                   local: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (sum(basis[i][0] * local[i] for i in range(3)),
+            sum(basis[i][1] * local[i] for i in range(3)),
+            sum(basis[i][2] * local[i] for i in range(3)))
+
+
+def _quadric_rotation(quadric):
+    """Return the appended rigid rotation of a general quadric, if any."""
+    if (len(quadric) >= 1 and isinstance(quadric[-1], tuple)
+            and len(quadric[-1]) == 3
+            and all(isinstance(e, tuple) and len(e) == 3 for e in quadric[-1])):
+        return quadric[-1]
+    return None
+
+
+def _local_box(bounds_min, bounds_max, center, rotation):
+    """Project the world clipping box into a rotated quadric's local frame."""
+    e = rotation
+    mins = [math.inf, math.inf, math.inf]
+    maxs = [-math.inf, -math.inf, -math.inf]
+    for x in (bounds_min[0], bounds_max[0]):
+        for y in (bounds_min[1], bounds_max[1]):
+            for z in (bounds_min[2], bounds_max[2]):
+                rel = (x - center[0], y - center[1], z - center[2])
+                c = (_dot3(e[0], rel), _dot3(e[1], rel), _dot3(e[2], rel))
+                for i in range(3):
+                    mins[i] = min(mins[i], c[i])
+                    maxs[i] = max(maxs[i], c[i])
+    return tuple(mins), tuple(maxs)
+
+
+def _rotated_quadric_mesh(base, rotation, view, bounds_min, bounds_max, longitude):
+    """Generate a canonical local quadric mesh and place it in the rotated frame."""
+    kind = base[0]
+    center = tuple(base[1])
+    local_min, local_max = _local_box(bounds_min, bounds_max, center, rotation)
+    zero = (0.0, 0.0, 0.0)
+    if kind == "ellipsoid":
+        mesh = ellipsoid_mesh(zero, base[2], view, longitude=longitude)
+    elif kind in ("hyperboloid_one", "hyperboloid_two"):
+        mesh = hyperboloid_mesh(
+            zero, base[2], view, axis=2,
+            sheets=1 if kind == "hyperboloid_one" else 2,
+            bounds_min=local_min, bounds_max=local_max, longitude=longitude,
+        )
+    elif kind == "cone":
+        mesh = cone_mesh(zero, base[2], view, axis=2,
+                         bounds_min=local_min, bounds_max=local_max, longitude=longitude)
+    elif kind == "paraboloid":
+        mesh = paraboloid_mesh(
+            zero, base[2], view, axis=2, coeff_u=base[4], coeff_v=base[5],
+            bounds_min=local_min, bounds_max=local_max, longitude=longitude,
+        )
+    elif kind == "cylinder":
+        mesh = cylinder_mesh(
+            zero, base[2], view, axis=2, hyperbolic=base[4], sign=base[5],
+            bounds_min=local_min, bounds_max=local_max, longitude=longitude,
+        )
+    elif kind == "parabolic_cylinder":
+        mesh = parabolic_cylinder_mesh(
+            zero, base[2], view, axis=2, coeff_u=base[4],
+            bounds_min=local_min, bounds_max=local_max, longitude=longitude,
+        )
+    else:
+        raise ValueError(f"unknown quadric kind {kind!r}")
+    return transform_mesh(mesh, rotation, center)
+
+
+def _general_quadric(q, cross, lin, g):
+    """Classify a quadratic form with cross terms (GGB GeoQuadric3D diagonalization).
+
+    The quadratic matrix is diagonalized into orthonormal principal directions; the
+    resulting canonical quadric is returned with the rotation appended as its last item.
+    """
+    cxy, cxz, cyz = cross
+    matrix = ((q[0], 0.5 * cxy, 0.5 * cxz),
+              (0.5 * cxy, q[1], 0.5 * cyz),
+              (0.5 * cxz, 0.5 * cyz, q[2]))
+    vals, basis = symmetric_eigen_3x3(matrix)
+    lin_t = tuple(float(v) for v in lin)
+    g = float(g)
+    scale = max(1.0, *(abs(v) for v in vals), *(abs(v) for v in lin_t), abs(g))
+    tol = 1e-9 * scale
+    rank = sum(1 for d in vals if abs(d) > tol)
+    if rank == 0:
+        return None
+
+    if rank == 3:
+        d = vals
+        a = _project_basis(lin_t, basis)
+        k = g - sum(a[i] * a[i] / (4.0 * d[i]) for i in range(3))
+        signs = [1 if v > 0 else -1 for v in d]
+        if signs[0] == signs[1] == signs[2]:
+            if all(d[i] * k < 0.0 for i in range(3)):
+                radii = tuple(math.sqrt(max(0.0, -k / d[i])) for i in range(3))
+                if min(radii) <= 0.0:
+                    return None
+                p = tuple(-a[i] / (2.0 * d[i]) for i in range(3))
+                center = _combine_basis(basis, p)
+                if max(radii) - min(radii) <= 1e-9 * max(1.0, max(radii)):
+                    return ("ellipsoid", center, radii)
+                return ("ellipsoid", center, radii, basis)
+            return None
+        # Mixed signs: make the distinguished axis local z and keep the frame right-handed.
+        if signs[0] == signs[1]:
+            single = 2
+        elif signs[1] == signs[2]:
+            single = 0
+        else:
+            single = 1
+        others = [i for i in range(3) if i != single]
+        e_u, e_v, e_w = basis[others[0]], basis[others[1]], basis[single]
+        if _det3((e_u, e_v, e_w)) < 0.0:
+            e_u = (-e_u[0], -e_u[1], -e_u[2])
+        basis = (e_u, e_v, e_w)
+        d = (vals[others[0]], vals[others[1]], vals[single])
+        a = _project_basis(lin_t, basis)
+        p = tuple(-a[i] / (2.0 * d[i]) for i in range(3))
+        center = _combine_basis(basis, p)
+        if abs(k) <= tol:
+            radii = tuple(1.0 / math.sqrt(abs(d[i])) for i in range(3))
+            return ("cone", center, radii, 2, basis)
+        q_other = signs[others[0]]
+        rhs = -q_other * k
+        if rhs > tol:
+            radii = tuple(math.sqrt(rhs / abs(d[i])) for i in range(3))
+            return ("hyperboloid_one", center, radii, 2, basis)
+        if rhs < -tol:
+            radii = tuple(math.sqrt(-rhs / abs(d[i])) for i in range(3))
+            return ("hyperboloid_two", center, radii, 2, basis)
+        radii = tuple(1.0 / math.sqrt(abs(d[i])) for i in range(3))
+        return ("cone", center, radii, 2, basis)
+
+    if rank == 2:
+        d0, d1 = vals[0], vals[1]
+        a = _project_basis(lin_t, basis)
+        k = g - a[0] * a[0] / (4.0 * d0) - a[1] * a[1] / (4.0 * d1)
+        p0, p1 = -a[0] / (2.0 * d0), -a[1] / (2.0 * d1)
+        if abs(a[2]) > tol:
+            p2 = -k / a[2]
+            center = _combine_basis(basis, (p0, p1, p2))
+            radii = (1.0 / math.sqrt(abs(d0)), 1.0 / math.sqrt(abs(d1)))
+            cu = -(1.0 if d0 > 0 else -1.0) / a[2]
+            cv = -(1.0 if d1 > 0 else -1.0) / a[2]
+            return ("paraboloid", center, radii, 2, cu, cv, basis)
+        center = _combine_basis(basis, (p0, p1, 0.0))
+        su = 1 if d0 > 0 else -1
+        sv = 1 if d1 > 0 else -1
+        if su == sv:
+            rhs = -su * k
+            if rhs <= tol:
+                return None
+            radii = (math.sqrt(rhs / abs(d0)), math.sqrt(rhs / abs(d1)), 1.0)
+            return ("cylinder", center, radii, 2, False, 1.0, basis)
+        if abs(k) <= tol:
+            return None
+        rhs = -su * k
+        radii = (math.sqrt(abs(rhs) / abs(d0)), math.sqrt(abs(rhs) / abs(d1)), 1.0)
+        return ("cylinder", center, radii, 2, True, 1.0 if rhs > 0 else -1.0, basis)
+
+    # rank == 1: parabolic cylinder; align the null-space linear term to local z.
+    d0 = vals[0]
+    a = _project_basis(lin_t, basis)
+    k = g - a[0] * a[0] / (4.0 * d0)
+    p0 = -a[0] / (2.0 * d0)
+    null_norm = math.hypot(a[1], a[2])
+    if null_norm <= tol:
+        return None
+    bvec = (a[1] * basis[1][0] + a[2] * basis[2][0],
+            a[1] * basis[1][1] + a[2] * basis[2][1],
+            a[1] * basis[1][2] + a[2] * basis[2][2])
+    e_u = basis[0]
+    e_w = (bvec[0] / null_norm, bvec[1] / null_norm, bvec[2] / null_norm)
+    e_free = _cross3(e_w, e_u)
+    rot = (e_u, e_free, e_w)
+    if _det3(rot) < 0.0:
+        e_free = (-e_free[0], -e_free[1], -e_free[2])
+        rot = (e_u, e_free, e_w)
+    center = (p0 * e_u[0] - (k / null_norm) * e_w[0],
+              p0 * e_u[1] - (k / null_norm) * e_w[1],
+              p0 * e_u[2] - (k / null_norm) * e_w[2])
+    radii = (1.0 / math.sqrt(abs(d0)), 1.0)
+    coeff_u = -(1.0 if d0 > 0 else -1.0) / null_norm
+    return ("parabolic_cylinder", center, radii, 2, coeff_u, rot)
+
+
 def _quadric_from_expression(text: str):
-    """Axis-aligned second-degree F(x,y,z)=0 -> analytic quadric descriptor.
+    """Second-degree F(x,y,z)=0 -> analytic quadric descriptor.
 
     Mirrors the role of GeoGebra's algebra kernel: classify the quadratic before choosing
-    an analytic ``DrawQuadric3D`` path instead of Marching Cubes. General rotated quadrics
-    still fall back to Marching Cubes.
+    an analytic ``DrawQuadric3D`` path instead of Marching Cubes. Axis-aligned forms keep
+    the canonical descriptor shapes; cross terms diagonalize the quadratic form into
+    principal directions and append the rotation as the descriptor's last item.
     """
     import sympy as sp
     from sympy.parsing.sympy_parser import parse_expr
@@ -876,8 +1091,6 @@ def _quadric_from_expression(text: str):
         return None
     if poly.total_degree() != 2:
         return None
-    if any(poly.coeff_monomial(m) != 0 for m in (x * y, x * z, y * z)):
-        return None
 
     def c(*monom) -> float:
         return float(sp.N(poly.coeff_monomial(monom[0] if len(monom) == 1 else monom)))
@@ -885,10 +1098,15 @@ def _quadric_from_expression(text: str):
     q = [float(sp.N(poly.coeff_monomial(x * x))),
          float(sp.N(poly.coeff_monomial(y * y))),
          float(sp.N(poly.coeff_monomial(z * z)))]
+    cross = [float(sp.N(poly.coeff_monomial(x * y))),
+             float(sp.N(poly.coeff_monomial(x * z))),
+             float(sp.N(poly.coeff_monomial(y * z)))]
     lin = [float(sp.N(poly.coeff_monomial(x))),
            float(sp.N(poly.coeff_monomial(y))),
            float(sp.N(poly.coeff_monomial(z)))]
     g = float(sp.N(poly.coeff_monomial(1)))
+    if any(abs(v) > 1e-12 for v in cross):
+        return _general_quadric(q, cross, lin, g)
 
     nonzero_q = [i for i, v in enumerate(q) if abs(v) > 1e-12]
     zero_q = [i for i in range(3) if i not in nonzero_q]

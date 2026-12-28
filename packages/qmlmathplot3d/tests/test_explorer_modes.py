@@ -215,6 +215,53 @@ def test_pan_target_moves_sampling_and_axes_center() -> None:
     assert layout_center == pytest.approx((1.0, -3.0, 2.0))
 
 
+def test_quadric_classifier_covers_rotated_analytic_families() -> None:
+    module = _explorer_module()
+    cases = {
+        "x*x + x*y + y*y + z*z - 1": "ellipsoid",
+        "x*y - 1": "cylinder",
+        "x*y - z": "paraboloid",
+        "x*x + y*y - z*z + 2*x*z - 1": "hyperboloid_one",
+        "x*x + y*y + 2*x*z - z*z": "cone",
+        "(x+y)**2 - x - z": "parabolic_cylinder",
+    }
+    for text, kind in cases.items():
+        quadric = module._quadric_from_expression(text)
+        assert quadric is not None and quadric[0] == kind, text
+        rotation = module._quadric_rotation(quadric)
+        assert rotation is not None, text
+        assert module._det3(rotation) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_rotated_quadric_meshes_stay_on_the_level_set() -> None:
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr
+
+    module = _explorer_module()
+    x, y, z = sp.symbols("x y z")
+    expressions = (
+        "x*x + x*y + y*y + z*z - 1",
+        "x*y - 1",
+        "x*y - z",
+        "(x+y)**2 - x - z",
+    )
+    for text in expressions:
+        geometry = _Geometry()
+        explorer = module.SurfaceExplorer(geometry)
+        explorer.setMode("implicit")
+        explorer.setExpression(text)
+        assert explorer._quadric is not None
+        assert module._quadric_rotation(explorer._quadric) is not None
+        mesh = geometry.mesh
+        assert mesh is not None and mesh.triangle_count > 0, text
+        assert explorer.error == ""
+        fn = sp.lambdify((x, y, z), parse_expr(text, local_dict={"x": x, "y": y, "z": z}),
+                         modules="math")
+        samples = mesh.positions[:200]
+        residual = max(abs(fn(*p)) for p in samples)
+        assert residual < 0.05, (text, residual)
+
+
 def test_quadric_classifier_covers_ggb_analytic_families() -> None:
     module = _explorer_module()
     assert module._quadric_from_expression("x*x + y*y - z*z - 1")[0] == "hyperboloid_one"

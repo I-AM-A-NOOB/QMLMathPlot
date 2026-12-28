@@ -30,8 +30,102 @@ __all__ = [
     "paraboloid_mesh",
     "cylinder_mesh",
     "parabolic_cylinder_mesh",
+    "symmetric_eigen_3x3",
+    "transform_mesh",
 ]
 
+
+def _dot(a: Point, b: Point) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: Point, b: Point) -> Point:
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _normalize(v: Point) -> Point:
+    length = math.sqrt(_dot(v, v))
+    if length <= 1e-15:
+        return (0.0, 0.0, 1.0)
+    return (v[0] / length, v[1] / length, v[2] / length)
+
+
+def symmetric_eigen_3x3(
+    matrix: tuple[tuple[float, float, float], tuple[float, float, float],
+                  tuple[float, float, float]],
+) -> tuple[tuple[float, float, float], tuple[Point, Point, Point]]:
+    """Orthonormal eigenpairs of a real symmetric 3x3 matrix (Jacobi rotations).
+
+    Returns ``(eigenvalues, (e0, e1, e2))`` with eigenvalues ordered by decreasing
+    magnitude (a null direction comes last) and the eigenvectors as columns.  The basis
+    is right-handed; callers build a rotated quadric from it.
+    """
+    a = [[float(matrix[i][j]) for j in range(3)] for i in range(3)]
+    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    scale = max(1.0, max(abs(a[i][j]) for i in range(3) for j in range(3)))
+    for _ in range(60):
+        pairs = ((0, 1), (0, 2), (1, 2))
+        p, q = max(pairs, key=lambda pq: abs(a[pq[0]][pq[1]]))
+        if abs(a[p][q]) <= 1e-14 * scale:
+            break
+        app, aqq, apq = a[p][p], a[q][q], a[p][q]
+        theta = 0.5 * math.atan2(2.0 * apq, aqq - app)
+        c, s = math.cos(theta), math.sin(theta)
+        a[p][p] = c * c * app - 2.0 * s * c * apq + s * s * aqq
+        a[q][q] = s * s * app + 2.0 * s * c * apq + c * c * aqq
+        a[p][q] = a[q][p] = 0.0
+        for r in range(3):
+            if r != p and r != q:
+                arp, arq = a[r][p], a[r][q]
+                a[r][p] = a[p][r] = c * arp - s * arq
+                a[r][q] = a[q][r] = s * arp + c * arq
+        for r in range(3):
+            vrp, vrq = v[r][p], v[r][q]
+            v[r][p] = c * vrp - s * vrq
+            v[r][q] = s * vrp + c * vrq
+    values = [a[i][i] for i in range(3)]
+    cols = [(v[0][j], v[1][j], v[2][j]) for j in range(3)]
+    order = sorted(range(3), key=lambda i: abs(values[i]), reverse=True)
+    values = [values[i] for i in order]
+    cols = [cols[i] for i in order]
+    if _dot(cols[0], _cross(cols[1], cols[2])) < 0.0:
+        cols[2] = (-cols[2][0], -cols[2][1], -cols[2][2])
+    return (values[0], values[1], values[2]), (cols[0], cols[1], cols[2])
+
+
+def transform_mesh(mesh: SurfaceMesh, rotation: tuple[Point, Point, Point],
+                   translation: Point) -> SurfaceMesh:
+    """Apply a rigid transform ``translation + rotation @ point`` to a mesh.
+
+    ``rotation`` is a tuple of three orthonormal column vectors (local x, y, z in world
+    coordinates).  Normals use the same linear map and are re-normalized.
+    """
+    if not mesh.positions:
+        return mesh
+    e0, e1, e2 = rotation
+    tx, ty, tz = translation
+
+    def point(p: Point) -> Point:
+        x, y, z = p
+        return (tx + e0[0] * x + e1[0] * y + e2[0] * z,
+                ty + e0[1] * x + e1[1] * y + e2[1] * z,
+                tz + e0[2] * x + e1[2] * y + e2[2] * z)
+
+    positions: list[Point] = []
+    normals: list[Point] = []
+    for p, n in zip(mesh.positions, mesh.normals):
+        positions.append(point(p))
+        nx = e0[0] * n[0] + e1[0] * n[1] + e2[0] * n[2]
+        ny = e0[1] * n[0] + e1[1] * n[1] + e2[1] * n[2]
+        nz = e0[2] * n[0] + e1[2] * n[1] + e2[2] * n[2]
+        normals.append(_normalize((nx, ny, nz)))
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    return SurfaceMesh(tuple(positions), tuple(normals), tuple(mesh.indices),
+                       (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
 
 
 def calc_sphere_longitudes(radius: float, pixels_per_world: float,
