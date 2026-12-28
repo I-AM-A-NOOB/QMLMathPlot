@@ -338,6 +338,13 @@ ApplicationWindow {
                 checked: explorer.wireframeVisible
                 onToggled: explorer.wireframeVisible = checked
             }
+            CheckBox {
+                id: fastPreviewCheck
+                objectName: "fastPreviewCheck"
+                text: "fast preview"
+                checked: explorer.fastPreview
+                onToggled: explorer.fastPreview = checked
+            }
             Button {
                 text: "Reset view"
                 onClicked: {

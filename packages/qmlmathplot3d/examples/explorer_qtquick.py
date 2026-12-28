@@ -144,6 +144,7 @@ class SurfaceExplorer(QObject):
     themeChanged = Signal()
     styleChanged = Signal()
     wireframeChanged = Signal()
+    fastPreviewChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
@@ -157,6 +158,7 @@ class SurfaceExplorer(QObject):
         self._wire_geometry = wire_geometry
         self._wireframe_visible = False
         self._wire_mesh = None
+        self._fast_preview = True
         self._axis_geometries = axis_geometries or {}
         self._tick_geometries = tick_geometries or {}
         self._labels: list[dict[str, object]] = []
@@ -343,6 +345,21 @@ class SurfaceExplorer(QObject):
     def cameraDistance(self) -> float:
         return self._camera_distance
 
+    @Property(bool, notify=fastPreviewChanged)
+    def fastPreview(self) -> bool:
+        """Use a coarse fixed-grid preview while the camera is moving."""
+        return self._fast_preview
+
+    @fastPreview.setter
+    def fastPreview(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._fast_preview:
+            return
+        self._fast_preview = enabled
+        self.fastPreviewChanged.emit()
+        if not enabled and self._needs_refine:
+            self._rebuild(live=False)
+
     @Property(bool, notify=wireframeChanged)
     def wireframeVisible(self) -> bool:
         return self._wireframe_visible
@@ -505,12 +522,12 @@ class SurfaceExplorer(QObject):
         self._view_width, self._view_height = width, height
         self._target = target
         if interactive:
-            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  Surface
-            # zoom gets a cheap fixed-grid preview; implicit uses a capped MC grid; the
-            # curve resamples adaptively.  Full-quality rebuild happens when the gesture
-            # settles.
+            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  With
+            # fastPreview the surface zoom gets a cheap fixed-grid preview, implicit a
+            # capped MC grid, and curves a lighter tube; full quality rebuilds when the
+            # gesture settles.  Turning fastPreview off does the full rebuild in place.
             if scale_changed:
-                self._rebuild(live=True)
+                self._rebuild(live=self._fast_preview)
             elif self._mesh is not None:
                 self._update_axes(self._mesh)
             return

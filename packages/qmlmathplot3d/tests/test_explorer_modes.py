@@ -78,6 +78,26 @@ def test_curve_resamples_on_zoom_and_keeps_on_rotation() -> None:
     assert geometry.mesh is refined
 
 
+def test_fast_preview_can_be_disabled_for_full_quality_movement() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.rebuild()
+    initial = geometry.mesh
+    assert initial is not None
+    assert explorer.fastPreview is True
+
+    explorer.fastPreview = False
+    assert explorer.fastPreview is False
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    full = geometry.mesh
+    assert full is not initial and full is not None
+    # Interactive full-quality rebuild already settles; the release tick must not
+    # swap in a different coarse/fine mesh.
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is full
+
+
 def test_implicit_live_preview_is_capped_then_refined() -> None:
     module = _explorer_module()
     geometry = _Geometry()
