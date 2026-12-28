@@ -330,6 +330,14 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
+            CheckBox {
+                id: wireframeCheck
+                objectName: "wireframeCheck"
+                visible: explorer.mode === "implicit"
+                text: "wireframe"
+                checked: explorer.wireframeVisible
+                onToggled: explorer.wireframeVisible = checked
+            }
             Button {
                 text: "Reset view"
                 onClicked: {
@@ -455,6 +463,17 @@ ApplicationWindow {
                     materials: PrincipledMaterial {
                         baseColor: explorer.objectColor
                         roughness: 0.6
+                    }
+                }
+                Model {
+                    geometry: backendWireGeometry
+                    visible: explorer.wireframeVisible
+                    materials: PrincipledMaterial {
+                        baseColor: explorer.wireColor
+                        opacity: explorer.wireOpacity
+                        roughness: 1.0
+                        metalness: 0.0
+                        cullMode: Material.NoCulling
                     }
                 }
             }

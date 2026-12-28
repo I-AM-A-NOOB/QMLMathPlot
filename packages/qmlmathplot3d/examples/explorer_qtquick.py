@@ -20,6 +20,7 @@ from qmlmathplot3d import (
     CURVE_TUBE_SIDES,
     AdaptiveSurfaceBuilder,
     CurveView3D,
+    SurfaceMesh,
     adaptive_surface,
     axes_labels,
     axes_meshes,
@@ -46,6 +47,7 @@ from qmlmathplot3d import (
     themes,
     transform_mesh,
     tube_mesh,
+    wireframe_mesh,
 )
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
@@ -141,15 +143,20 @@ class SurfaceExplorer(QObject):
     curveRangeChanged = Signal()
     themeChanged = Signal()
     styleChanged = Signal()
+    wireframeChanged = Signal()
 
     def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
                  axis_geometries: dict[str, SurfaceGeometry] | None = None,
                  tick_geometries: dict[str, SurfaceGeometry] | None = None,
+                 wire_geometry: SurfaceGeometry | None = None,
                  async_refine: bool = False,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._geometry = geometry
         self._grid_geometry = grid_geometry
+        self._wire_geometry = wire_geometry
+        self._wireframe_visible = False
+        self._wire_mesh = None
         self._axis_geometries = axis_geometries or {}
         self._tick_geometries = tick_geometries or {}
         self._labels: list[dict[str, object]] = []
@@ -335,6 +342,26 @@ class SurfaceExplorer(QObject):
     @Property(float, notify=cameraDistanceChanged)
     def cameraDistance(self) -> float:
         return self._camera_distance
+
+    @Property(bool, notify=wireframeChanged)
+    def wireframeVisible(self) -> bool:
+        return self._wireframe_visible
+
+    @wireframeVisible.setter
+    def wireframeVisible(self, visible: bool) -> None:
+        visible = bool(visible)
+        if visible == self._wireframe_visible:
+            return
+        self._wireframe_visible = visible
+        self.wireframeChanged.emit()
+
+    @Property(str, notify=styleChanged)
+    def wireColor(self) -> str:
+        return str(self._style_value("text_color"))
+
+    @Property(float, notify=styleChanged)
+    def wireOpacity(self) -> float:
+        return 0.55
 
     # ------------------------------------------------------------------ themes
     @Property(str, notify=themeChanged)
@@ -777,6 +804,15 @@ class SurfaceExplorer(QObject):
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
+        if self._wire_geometry is not None:
+            if self._mode == "implicit" and self._quadric is not None:
+                self._wire_mesh = wireframe_mesh(mesh)
+            else:
+                self._wire_mesh = None
+            self._wire_geometry.set_mesh(
+                self._wire_mesh if self._wire_mesh is not None
+                else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+            )
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
@@ -1269,17 +1305,20 @@ def main() -> int:
     app = QGuiApplication(sys.argv[:1])
     geometry = SurfaceGeometry(two_sided=True)
     grid = SurfaceGeometry()
+    wire = SurfaceGeometry(primitive="lines")
     axis_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
     tick_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
     explorer = SurfaceExplorer(geometry, grid_geometry=grid,
                                axis_geometries=axis_geometries,
                                tick_geometries=tick_geometries,
+                               wire_geometry=wire,
                                async_refine=True)
     explorer.rebuild()
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backendGeometry", geometry)
     engine.rootContext().setContextProperty("backendGridGeometry", grid)
+    engine.rootContext().setContextProperty("backendWireGeometry", wire)
     for name, item in axis_geometries.items():
         engine.rootContext().setContextProperty(f"backendAxis{name.upper()}Geometry", item)
     for name, item in tick_geometries.items():

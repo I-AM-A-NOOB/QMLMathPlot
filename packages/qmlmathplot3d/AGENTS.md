@@ -258,6 +258,16 @@ The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects l
 `View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
 <= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
 mistakes.
+Optional analytic-quadric wireframe: `surface.wireframe_mesh()` emits unique quad-grid edges
+as a `Lines`-primitive mesh (paired triangles' shared diagonal omitted, unpaired triangles
+keep all edges; shared edges deduped).  `SurfaceGeometry(primitive="lines")` selects
+`QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
+separate `wire_geometry` (`backendWireGeometry`) and populates it only in implicit mode
+when the expression classified to an analytic quadric (empty otherwise).  QML adds an
+implicit-mode `wireframe` checkbox (`wireframeVisible`, default false), and a model using
+`wireColor` (= theme text colour) at `wireOpacity` 0.55.  Screenshot check: sphere wireframe
+shows longitude/latitude lines without triangle diagonals.
+
 `explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are
 placed first, tick labels next, rectangles are clamped fully inside the viewport and

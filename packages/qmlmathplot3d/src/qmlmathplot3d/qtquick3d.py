@@ -21,11 +21,14 @@ class SurfaceGeometry(QQuick3DGeometry):
     """
 
     def __init__(self, mesh: SurfaceMesh | None = None, parent=None, *,
-                 two_sided: bool = False) -> None:
+                 two_sided: bool = False, primitive: str = "triangles") -> None:
         super().__init__(parent)
         self._configured = False
         self._mesh: SurfaceMesh | None = None
-        self._two_sided = bool(two_sided)
+        if primitive not in ("triangles", "lines"):
+            raise ValueError("primitive must be 'triangles' or 'lines'")
+        self._primitive = primitive
+        self._two_sided = bool(two_sided) and primitive == "triangles"
         if mesh is not None:
             self.set_mesh(mesh)
 
@@ -35,7 +38,7 @@ class SurfaceGeometry(QQuick3DGeometry):
 
     def set_two_sided(self, two_sided: bool) -> None:
         """Choose front-only or duplicated back-face geometry for subsequent uploads."""
-        two_sided = bool(two_sided)
+        two_sided = bool(two_sided) and self._primitive == "triangles"
         if two_sided != self._two_sided:
             self._two_sided = two_sided
 
@@ -43,7 +46,11 @@ class SurfaceGeometry(QQuick3DGeometry):
         if self._configured:
             return
         self.setStride(24)
-        self.setPrimitiveType(QQuick3DGeometry.PrimitiveType.Triangles)
+        self.setPrimitiveType(
+            QQuick3DGeometry.PrimitiveType.Triangles
+            if self._primitive == "triangles"
+            else QQuick3DGeometry.PrimitiveType.Lines
+        )
         attr = QQuick3DGeometry.Attribute
         comp = attr.ComponentType
         self.addAttribute(attr.Semantic.PositionSemantic, 0, comp.F32Type)
@@ -52,7 +59,8 @@ class SurfaceGeometry(QQuick3DGeometry):
         self._configured = True
 
     def set_mesh(self, mesh: SurfaceMesh) -> None:
-        verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=self._two_sided)
+        two_sided = self._two_sided and self._primitive == "triangles"
+        verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=two_sided)
         self._configure()
         self._mesh = mesh
         self.setVertexData(QByteArray(verts))

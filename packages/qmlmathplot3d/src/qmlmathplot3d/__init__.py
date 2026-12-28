@@ -44,11 +44,17 @@ from .quadrics import (
     symmetric_eigen_3x3,
     transform_mesh,
 )
-from .surface import AdaptiveSurfaceBuilder, SurfaceMesh, adaptive_surface, regular_surface
+from .surface import (
+    AdaptiveSurfaceBuilder,
+    SurfaceMesh,
+    adaptive_surface,
+    regular_surface,
+    wireframe_mesh,
+)
 
 __all__ = ["__version__", "themes", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
            "clip_mesh",
-    "regular_surface", "implicit_resolution", "implicit_surface",
+    "regular_surface", "wireframe_mesh", "implicit_resolution", "implicit_surface",
            "CURVE_LONGITUDE_MAX", "CURVE_TUBE_SIDES",
            "calc_arc_longitudes", "circle_operations", "ellipse_operations",
            "hyperbola_operations", "parabola_operations",

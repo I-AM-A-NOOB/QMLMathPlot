@@ -433,3 +433,21 @@ def test_curve_range_validation_keeps_previous_mesh_and_reports_error() -> None:
     assert explorer.curveTMin == pytest.approx(-0.5)
     assert explorer.curveTMax == pytest.approx(0.5)
     assert geometry.mesh is not before
+
+
+def test_analytic_quadric_wireframe_follows_the_active_surface() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    wire = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, wire_geometry=wire)
+    assert explorer.wireframeVisible is False
+    explorer.setMode("implicit")
+    explorer.setExpression("x*x + y*y + z*z - 1")
+    assert wire.mesh is not None and wire.mesh.line_count > 0
+    assert len(wire.mesh.positions) == geometry.mesh.vertex_count
+    explorer.setExpression("x*x/4 + y*y/4 + z*z - 1")
+    assert wire.mesh is not None and wire.mesh.line_count > 0
+    explorer.setMode("surface")
+    assert wire.mesh is not None and wire.mesh.line_count == 0
+    explorer.wireframeVisible = True
+    assert explorer.wireframeVisible is True

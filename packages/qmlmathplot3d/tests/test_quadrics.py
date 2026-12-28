@@ -168,3 +168,34 @@ def test_sphere_visibility_rejects_outside_and_enclosing_boxes() -> None:
                          bounds_min=(-2.0, -2.0, -2.0), bounds_max=(2.0, 2.0, 2.0))
     assert inside.vertex_count == full.vertex_count
     assert inside.triangle_count == full.triangle_count
+
+
+def test_wireframe_mesh_keeps_quad_rows_without_triangle_diagonals() -> None:
+    from qmlmathplot3d import wireframe_mesh
+
+    view = _view()
+    mesh = ellipsoid_mesh((0.0, 0.0, 0.0), (1.5, 1.0, 1.5), view, longitude=16)
+    wire = wireframe_mesh(mesh)
+    assert wire.line_count > 0
+    assert len(wire.indices) % 2 == 0
+    assert wire.line_count < mesh.triangle_count * 3 // 2
+    # No line pair repeats (shared quad edges are emitted once).
+    pairs = [tuple(sorted(wire.indices[i:i + 2]))
+             for i in range(0, len(wire.indices), 2)]
+    assert len(pairs) == len(set(pairs))
+    # Every emitted line is a quad boundary edge, not the diagonal shared by its two
+    # triangles: recover the quad blocks and compare against their four outer edges.
+    outer = set()
+    for i in range(0, len(mesh.indices), 6):
+        t1 = mesh.indices[i:i + 3]
+        t2 = mesh.indices[i + 3:i + 6]
+        shared = {v for v in t1 if v in t2}
+        for tri in (t1, t2):
+            for k in range(3):
+                a, b = tri[k], tri[(k + 1) % 3]
+                if a in shared and b in shared:
+                    continue
+                outer.add((a, b) if a < b else (b, a))
+    assert set(pairs) == outer
+    assert wire.bounds_min == mesh.bounds_min
+    assert wire.bounds_max == mesh.bounds_max

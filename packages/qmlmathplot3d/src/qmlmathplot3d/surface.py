@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Callable, Iterable
 if TYPE_CHECKING:
     from .curves import CurveView3D
 
-__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface", "regular_surface"]
+__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface", "regular_surface",
+           "wireframe_mesh"]
 
 Point = tuple[float, float, float]
 
@@ -67,6 +68,11 @@ class SurfaceMesh:
     @property
     def triangle_count(self) -> int:
         return len(self.indices) // 3
+
+    @property
+    def line_count(self) -> int:
+        """Number of line pairs when this mesh is packed with the Lines primitive."""
+        return len(self.indices) // 2
 
     def qtquick3d_bytes(
         self, *, two_sided: bool = False
@@ -536,3 +542,56 @@ def regular_surface(
 def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
     node = _find_leaf(root, float(gx), float(gy), n)
     return node.level if node is not None else -1
+
+
+def wireframe_mesh(mesh: SurfaceMesh) -> SurfaceMesh:
+    """Return the unique edge lines of a triangle mesh as a Lines-primitive mesh.
+
+    For paired triangles forming a quad (the analytic quadric parameter grids use
+    ``(a, b, d, a, d, c)`` blocks) the shared diagonal is omitted, leaving the parameter
+    rows/columns visible as Matplotlib's ``plot_surface(edgecolor=...)`` would show them.
+    Unpaired triangles fall back to all three edges.  Shared edges are emitted once.
+    """
+    indices = mesh.indices
+    n = len(indices)
+    if n == 0:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    seen: set[tuple[int, int]] = set()
+    lines: list[int] = []
+
+    def add(a: int, b: int) -> None:
+        if a == b:
+            return
+        key = (a, b) if a < b else (b, a)
+        if key in seen:
+            return
+        seen.add(key)
+        lines.extend((a, b))
+
+    def add_triangle(ia: int, ib: int, ic: int) -> None:
+        add(ia, ib)
+        add(ib, ic)
+        add(ic, ia)
+
+    i = 0
+    while i + 5 < n:
+        t1 = (indices[i], indices[i + 1], indices[i + 2])
+        t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
+        shared = [v for v in t1 if v in t2]
+        if len(shared) == 2:
+            s0, s1 = shared
+            for tri in (t1, t2):
+                for k in range(3):
+                    a, b = tri[k], tri[(k + 1) % 3]
+                    if (a == s0 and b == s1) or (a == s1 and b == s0):
+                        continue
+                    add(a, b)
+        else:
+            add_triangle(*t1)
+            add_triangle(*t2)
+        i += 6
+    while i + 2 < n:
+        add_triangle(indices[i], indices[i + 1], indices[i + 2])
+        i += 3
+    return SurfaceMesh(mesh.positions, mesh.normals, tuple(lines),
+                       mesh.bounds_min, mesh.bounds_max)
