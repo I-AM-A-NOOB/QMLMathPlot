@@ -177,7 +177,7 @@ ApplicationWindow {
     // Once the gesture stops, refine the adaptive surface/curve for the final camera.
     Timer {
         id: refineTimer
-        interval: 80
+        interval: 30
         repeat: false
         onTriggered: {
             window.cameraDirty = false;

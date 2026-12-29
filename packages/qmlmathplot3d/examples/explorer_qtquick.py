@@ -211,8 +211,9 @@ class SurfaceExplorer(QObject):
         self._async_refine = bool(async_refine)
         self._last_live_mesh = 0.0
         self._builder: AdaptiveSurfaceBuilder | None = None
+        self._refine_compute_ms = 0.0
         self._refine_timer = QTimer(self)
-        self._refine_timer.setInterval(16)
+        self._refine_timer.setInterval(1)
         self._refine_timer.timeout.connect(self._refine_step)
 
     @Property(str, notify=expressionChanged)
@@ -619,7 +620,10 @@ class SurfaceExplorer(QObject):
             min_depth=1,
             view=self._camera_view(),
         )
+        self._refine_compute_ms = 0.0
+        started = time.perf_counter()
         self._builder.step(time_budget_ms=4.0)
+        self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
         self._refine_timer.start()
 
     def _refine_step(self) -> None:
@@ -629,10 +633,12 @@ class SurfaceExplorer(QObject):
             return
         started = time.perf_counter()
         builder.step(time_budget_ms=4.0)
+        self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
         if not builder.done:
             return
         self._refine_timer.stop()
         self._builder = None
+        started = time.perf_counter()
         mesh = builder.mesh()
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
@@ -641,7 +647,8 @@ class SurfaceExplorer(QObject):
         self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
-        self._build_ms = (time.perf_counter() - started) * 1000.0
+        self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
+        self._build_ms = self._refine_compute_ms
         self.statsChanged.emit()
 
     def _rebuild(self, *, live: bool = False) -> None:

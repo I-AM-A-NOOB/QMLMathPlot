@@ -353,7 +353,7 @@ axis extent/ticks; orbit keeps them and lets the projected labels move.
 
 Camera-aware sampling: `adaptive_surface(..., view=CurveView3D, pixel_tolerance=…)` measures
 screen-space deviation instead of world z error; zooming in refines, zooming out coarsens.
-The explorer debounces camera changes (80 ms) into `SurfaceExplorer.setCamera` and rebuilds
+The explorer debounces camera changes (30 ms) into `SurfaceExplorer.setCamera` and rebuilds
 surfaces/curves with the current orbit view; camera-distance auto-fit is skipped for
 camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
 now "max px err" (default 1.5).
@@ -361,7 +361,7 @@ now "max px err" (default 1.5).
 Camera event refresh is split: `setCamera(..., interactive=True)` (from a 16 ms repeating
 timer while orbiting/zooming) refreshes axes/grid/labels and, when the zoom changes the
 visible range, a 24x24 regular preview surface (`regular_surface`, ~1.4 ms) so the surface
-visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (80 ms
+visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (30 ms
 after the gesture) rebuilds the full adaptive mesh once.  Full adaptive rebuilds on every
 live tick jittered fast zooms.  Parsed Python callables are cached per expression/mode.  The
 full Python tessellation (~70 ms for the default surface) is still the bottleneck, not
