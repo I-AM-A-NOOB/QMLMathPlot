@@ -564,14 +564,17 @@ def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
 
 
 def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
-                   both_sides: bool = False) -> SurfaceMesh:
+                   both_sides: bool = False,
+                   all_edges: bool = False) -> SurfaceMesh:
     """Return parameter-grid lines from a triangle mesh as a Lines-primitive mesh.
 
     Meshes carrying ``wire_indices`` (adaptive surfaces) expose their cell-boundary
     segments directly, keeping longitude/latitude lines without triangle fan spokes.
     Otherwise paired triangles forming a quad (analytic quadric parameter grids use
     ``(a, b, d, a, d, c)`` blocks) omit the shared diagonal; unpaired triangles fall back
-    to all three edges.  Shared edges are emitted once.
+    to all three edges.  Shared edges are emitted once.  ``all_edges=True`` emits every
+    unique triangle edge regardless of pairing (used for Marching-Cubes implicit meshes,
+    which have no parameter quad topology).
 
     ``offset``/``both_sides`` are kept for callers that need an explicit overlay offset;
     the explorer's default wireframe uses ``offset=0`` so it follows the surface exactly.
@@ -600,26 +603,30 @@ def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
             add(ib, ic)
             add(ic, ia)
 
-        i = 0
-        while i + 5 < n:
-            t1 = (indices[i], indices[i + 1], indices[i + 2])
-            t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
-            shared = [v for v in t1 if v in t2]
-            if len(shared) == 2:
-                s0, s1 = shared
-                for tri in (t1, t2):
-                    for k in range(3):
-                        a, b = tri[k], tri[(k + 1) % 3]
-                        if (a == s0 and b == s1) or (a == s1 and b == s0):
-                            continue
-                        add(a, b)
-            else:
-                add_triangle(*t1)
-                add_triangle(*t2)
-            i += 6
-        while i + 2 < n:
-            add_triangle(indices[i], indices[i + 1], indices[i + 2])
-            i += 3
+        if all_edges:
+            for i in range(0, n - 2, 3):
+                add_triangle(indices[i], indices[i + 1], indices[i + 2])
+        else:
+            i = 0
+            while i + 5 < n:
+                t1 = (indices[i], indices[i + 1], indices[i + 2])
+                t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
+                shared = [v for v in t1 if v in t2]
+                if len(shared) == 2:
+                    s0, s1 = shared
+                    for tri in (t1, t2):
+                        for k in range(3):
+                            a, b = tri[k], tri[(k + 1) % 3]
+                            if (a == s0 and b == s1) or (a == s1 and b == s0):
+                                continue
+                            add(a, b)
+                else:
+                    add_triangle(*t1)
+                    add_triangle(*t2)
+                i += 6
+            while i + 2 < n:
+                add_triangle(indices[i], indices[i + 1], indices[i + 2])
+                i += 3
     if not lines:
         return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     if offset == 0.0:

@@ -491,6 +491,35 @@ def test_surface_wireframe_uses_uniform_parameter_lines_on_adaptive_mesh() -> No
     assert final_x and final_y
 
 
+def test_general_implicit_wireframe_uses_unique_marching_cubes_edges() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    wire = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, wire_geometry=wire)
+    explorer.setMode("implicit")
+    explorer.setExpression("sin(x)*sin(y)*sin(z) - 0.2")
+    explorer.wireframeVisible = True
+    mesh = geometry.mesh
+    assert mesh is not None and wire.mesh is not None
+    assert explorer._quadric is None
+    assert wire.mesh.line_count > 0
+    assert wire.mesh.positions == mesh.positions
+    # Every emitted line is an actual edge of a marching-cubes triangle.
+    mesh_edges = {
+        tuple(sorted((mesh.indices[base + k], mesh.indices[base + (k + 1) % 3])))
+        for base in range(0, len(mesh.indices), 3)
+        for k in range(3)
+    }
+    wire_edges = {
+        tuple(sorted(wire.mesh.indices[i:i + 2]))
+        for i in range(0, len(wire.mesh.indices), 2)
+    }
+    assert wire_edges <= mesh_edges
+    assert len(wire_edges) > mesh.triangle_count
+    explorer.wireframeVisible = False
+    assert wire.mesh is not None and wire.mesh.line_count == 0
+
+
 def test_analytic_quadric_wireframe_follows_the_active_surface() -> None:
     module = _explorer_module()
     geometry = _Geometry()

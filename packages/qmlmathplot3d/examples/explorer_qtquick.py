@@ -845,8 +845,10 @@ class SurfaceExplorer(QObject):
             return
         wire_mesh = None
         if self._wireframe_visible and self._mesh is not None:
-            if self._mode == "implicit" and self._quadric is not None:
-                wire_mesh = wireframe_mesh(self._mesh)
+            if self._mode == "implicit":
+                wire_mesh = wireframe_mesh(
+                    self._mesh, all_edges=self._quadric is None,
+                )
             elif self._mode == "surface":
                 step = self._wire_step
                 if not math.isfinite(step) or step <= 0.0:

@@ -274,7 +274,9 @@ the same uniform line positions.  `SurfaceGeometry(primitive="lines")` selects
 `QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
 separate `wire_geometry` (`backendWireGeometry`) and populates it only while
 `wireframeVisible` is on (surface uses uniform slices; analytic implicit quadrics use
-`wireframe_mesh`; other modes are empty), with `offset=0` and no mirrored copy.  QML
+paired-grid `wireframe_mesh`; general Marching-Cubes implicit meshes use
+`wireframe_mesh(..., all_edges=True)`, emitting each unique triangle edge because there is
+no parameter quad topology; other modes are empty), with `offset=0` and no mirrored copy.  QML
 exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
 false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
 colour) at `wireOpacity` 1.0 (the earlier 0.55 alpha made the lines read as dim on
@@ -443,9 +445,9 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   paraboloids, cone, cylinder, planes.  Sphere/ellipsoid use analytic longitude/latitude meshes with
   `PlotterSurface.calcSphereLongitudesNeeded`, so they stay round under zoom instead of
   showing Marching-Cubes facets.  Our `quadrics.py` ports that longitude rule, analytic
-  sphere/ellipsoid meshes and the other axis-aligned analytic quadrics; the explorer's
-  implicit mode classifies them in the host-side SymPy parser.  Rotated quadrics still
-  fall back to Marching Cubes.
+  sphere/ellipsoid meshes and the other analytic quadrics; the explorer's implicit mode
+  classifies them in the host-side SymPy parser, including rotated forms via principal-axis
+  decomposition (see below).
 - **Sphere partial visibility**: `sphere_mesh(..., bounds_min=..., bounds_max=...)` ports
   GGB `DrawQuadric3D.checkSphereVisible` + `PlotterSurface.drawSphere` windowing. The
   explorer routes equal-radius ellipsoids to `sphere_mesh` with the visible box; a sphere
@@ -483,8 +485,9 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - Spheres/ellipsoids, one-/two-sheet hyperboloids, cones, elliptic/hyperbolic
   paraboloids, elliptic/hyperbolic cylinders and parabolic cylinders use analytic
   parametric meshes (GGB ``DrawQuadric3D`` families), not Marching Cubes.
-- The demo host classifies axis-aligned second-degree expressions; rotated quadrics and
-  ambiguous degenerate forms still fall back to Marching Cubes.
+- The demo host classifies second-degree expressions including rotated quadrics (principal-
+  axis decomposition); only ambiguous degenerate forms (e.g. planes/rank-0) still fall back
+  to Marching Cubes.
 - Longitude follows GGB's ``calcSphereLongitudesNeeded`` screen-size rule; live zoom uses
   a lower fixed longitude and full analytic resolution is rebuilt when the gesture stops.
 
