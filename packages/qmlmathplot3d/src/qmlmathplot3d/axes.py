@@ -164,42 +164,56 @@ def nice_range(bounds_min: Point, bounds_max: Point) -> tuple[float, float]:
     return float(extent), float(step)
 
 
-def _tick_marks(axis: str, extent: float, step: float, length: float,
-                center: float = 0.0) -> list[tuple[Point, Point]]:
-    """Short perpendicular tick marks centered on each visible axis tick.
+def _axis_frame(extents: tuple[float, float, float], center: Point) -> tuple[
+        tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+        tuple[float, float, float]]:
+    """Visible bounds on each axis plus the zero planes clamped into those bounds.
 
-    Matplotlib's 3-D axes show tick marks, not the long bright bands GeoGebra uses to
-    replace the axis surface locally.  Keeping them centered on the axis avoids a
-    one-sided offset while preserving the zero-centred axis layout.
+    The three axes are the lines through world (0, 0, 0).  When panning moves that
+    theoretical line outside the visible clipping cube, clamp the transverse zero
+    coordinates to the nearest cube face instead of drawing the axis far away in empty
+    space.  This mirrors the 2-D axis pinning in ``qmlmathplot``.
     """
-    lo_bound, hi_bound = center - extent, center + extent
-    k0 = int(math.ceil(lo_bound / step - 1e-9))
-    k1 = int(math.floor(hi_bound / step + 1e-9))
-    segments: list[tuple[Point, Point]] = []
+    cx, cy, cz = (float(v) for v in center)
+    x_lo, x_hi = cx - extents[0], cx + extents[0]
+    y_lo, y_hi = cy - extents[1], cy + extents[1]
+    z_lo, z_hi = cz - extents[2], cz + extents[2]
+
+    def clamp_zero(lo: float, hi: float) -> float:
+        return lo if 0.0 < lo else hi if 0.0 > hi else 0.0
+
+    return ((x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi)), (
+        clamp_zero(x_lo, x_hi), clamp_zero(y_lo, y_hi), clamp_zero(z_lo, z_hi))
+
+
+def _tick_span(lo: float, hi: float, pin: float, length: float) -> tuple[float, float]:
+    """Keep a tick mark inside the visible cube when its axis is pinned to a face."""
+    if pin <= lo + 1e-12:
+        return pin, min(hi, pin + length)
+    if pin >= hi - 1e-12:
+        return max(lo, pin - length), pin
     half = length * 0.5
-    for k in range(k0, k1 + 1):
-        value = k * step
-        if axis == "x":
-            segments.append(((value, -half, 0.0), (value, half, 0.0)))
-        elif axis == "y":
-            segments.append(((-half, value, 0.0), (half, value, 0.0)))
-        else:
-            segments.append(((-half, 0.0, value), (half, 0.0, value)))
-    return segments
+    return pin - half, pin + half
 
 
 def axes_meshes(extent: float | tuple[float, float, float] = 3.0, *,
                 axis_radius: float = 0.012,
                 center: Point = (0.0, 0.0, 0.0)) -> dict[str, SurfaceMesh]:
-    """Return one mesh per coordinate axis, covering the visible range around ``center``."""
+    """Return one mesh per coordinate axis, covering the visible range around ``center``.
+
+    An axis whose theoretical zero plane is outside the visible box is pinned to the
+    nearest face (all transverse coordinates are clamped independently).
+    """
     ex, ey, ez = _extents3(extent)
     if axis_radius <= 0.0:
         raise ValueError("axis_radius must be positive")
-    cx, cy, cz = (float(v) for v in center)
+    bounds, pins = _axis_frame((ex, ey, ez), center)
+    px, py, pz = pins
+    (x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi) = bounds
     return {
-        "x": bar_mesh([((cx - ex, 0.0, 0.0), (cx + ex, 0.0, 0.0))], axis_radius),
-        "y": bar_mesh([((0.0, cy - ey, 0.0), (0.0, cy + ey, 0.0))], axis_radius),
-        "z": bar_mesh([((0.0, 0.0, cz - ez), (0.0, 0.0, cz + ez))], axis_radius),
+        "x": bar_mesh([((x_lo, py, pz), (x_hi, py, pz))], axis_radius),
+        "y": bar_mesh([((px, y_lo, pz), (px, y_hi, pz))], axis_radius),
+        "z": bar_mesh([((px, py, z_lo), (px, py, z_hi))], axis_radius),
     }
 
 
@@ -214,12 +228,24 @@ def axis_ticks_meshes(extent: float | tuple[float, float, float] = 3.0, *,
         raise ValueError("step must be positive")
     if tick_radius <= 0.0 or tick_length <= 0.0:
         raise ValueError("tick_radius and tick_length must be positive")
-    cx, cy, cz = (float(v) for v in center)
-    return {
-        "x": bar_mesh(_tick_marks("x", ex, step, tick_length, cx), tick_radius),
-        "y": bar_mesh(_tick_marks("y", ey, step, tick_length, cy), tick_radius),
-        "z": bar_mesh(_tick_marks("z", ez, step, tick_length, cz), tick_radius),
-    }
+    bounds, pins = _axis_frame((ex, ey, ez), center)
+    (x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi) = bounds
+    px, py, pz = pins
+    x_span = _tick_span(x_lo, x_hi, px, tick_length)
+    y_span = _tick_span(y_lo, y_hi, py, tick_length)
+    marks: dict[str, list[tuple[Point, Point]]] = {"x": [], "y": [], "z": []}
+    for axis, (lo, hi) in (("x", bounds[0]), ("y", bounds[1]), ("z", bounds[2])):
+        k0 = int(math.ceil(lo / step - 1e-9))
+        k1 = int(math.floor(hi / step + 1e-9))
+        for k in range(k0, k1 + 1):
+            value = k * step
+            if axis == "x":
+                marks["x"].append(((value, y_span[0], pz), (value, y_span[1], pz)))
+            elif axis == "y":
+                marks["y"].append(((x_span[0], value, pz), (x_span[1], value, pz)))
+            else:
+                marks["z"].append(((x_span[0], py, value), (x_span[1], py, value)))
+    return {name: bar_mesh(segments, tick_radius) for name, segments in marks.items()}
 
 
 def _dash_pattern(style: str) -> tuple[tuple[float, float], ...]:
@@ -314,6 +340,8 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
     """
     ex, ey, ez = _extents3(extent)
     cx, cy, cz = (float(v) for v in center)
+    bounds, pins = _axis_frame((ex, ey, ez), center)
+    pin_x, pin_y, pin_z = pins
     extents = {"x": ex, "y": ey, "z": ez}
     centers = {"x": cx, "y": cy, "z": cz}
     tick_color = text_color if tick_color is None else tick_color
@@ -330,23 +358,22 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
 
     def axis_point(axis: str, value: float) -> tuple[float, float, float]:
         if axis == "x":
-            return (value, 0.0, 0.0)
+            return (value, pin_y, pin_z)
         if axis == "y":
-            return (0.0, value, 0.0)
-        return (0.0, 0.0, value)
+            return (pin_x, value, pin_z)
+        return (pin_x, pin_y, value)
 
-    for axis, (x, y, z) in (("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)),
-                            ("z", (0.0, 0.0, 1.0))):
+    for axis in ("x", "y", "z"):
         e = extents[axis]
         c = centers[axis]
         offset = max(0.15, e * 0.12)
-        add(x * (c + e + offset), y * (c + e + offset), z * (c + e + offset),
-            axis, text_color, axis, "axis")
+        epx, epy, epz = axis_point(axis, c + e + offset)
+        add(epx, epy, epz, axis, text_color, axis, "axis")
         if step is None:
-            add(x * (c - e), y * (c - e), z * (c - e), f"{c - e:g}", tick_color,
-                axis, "tick")
-            add(x * (c + e), y * (c + e), z * (c + e), f"{c + e:g}", tick_color,
-                axis, "tick")
+            lpx, lpy, lpz = axis_point(axis, c - e)
+            add(lpx, lpy, lpz, f"{c - e:g}", tick_color, axis, "tick")
+            rpx, rpy, rpz = axis_point(axis, c + e)
+            add(rpx, rpy, rpz, f"{c + e:g}", tick_color, axis, "tick")
         else:
             k0 = int(math.ceil((c - e) / step - 1e-9))
             k1 = int(math.floor((c + e) / step + 1e-9))
@@ -355,6 +382,8 @@ def axes_labels(extent: float | tuple[float, float, float] = 3.0, *,
                     continue
                 px, py, pz = axis_point(axis, k * step)
                 add(px, py, pz, f"{k * step:g}", tick_color, axis, "tick")
-    # one origin label (the QML overlay hides it when it projects off screen)
-    add(0.0, 0.0, 0.0, "0", tick_color, None, "origin")
+    # The origin only has a meaningful location when all three zero planes are visible;
+    # when an axis is pinned to a cube face, the intersection is outside the cube.
+    if all(lo <= 0.0 <= hi for lo, hi in bounds):
+        add(0.0, 0.0, 0.0, "0", tick_color, None, "origin")
     return labels

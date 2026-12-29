@@ -305,6 +305,13 @@ guards on `view3d.camera` so it does not query `mapFrom3DScene` before QtQuick3D
 assigned the camera.  Probe: 520x300 at yaw=0/pitch=89 reduced 22 labels to 15, all
 clamped.
 
+`axes_meshes`, `axis_ticks_meshes` and `axes_labels` clamp each transverse zero plane
+independently into the visible cube `center ± extents`; when panning moves the theoretical
+axis through `(0, 0, 0)` outside the cube, the axis is pinned to the nearest face instead
+of floating far away.  Ticks follow the pinned axis and extend inward at a face; the
+origin label is omitted once any zero plane is outside the visible cube.  This mirrors the
+2-D `PlotFurniture.qml` axis pinning (`test_axis_pins_to_the_edge_when_the_origin_is_off_screen`).
+
 ## Themes (Matplotlib style sheets)
 
 `qmlmathplot3d.themes` mirrors the 2-D package's theme resolver (without depending on it):
@@ -341,6 +348,9 @@ GeoGebra 3D axis behaviour (`EuclidianView3D.viewChangedOwnDrawables` /
 
 - zoom/translate recompute the clipping-cube min/max from viewport half-size divided by
   x/y/z scales (`DrawClippingCube3D.doUpdateMinMax`); each axis draws that visible extent;
+- the zero planes of an axis are clamped independently to the visible cube faces (see the
+  axis-pinning note above), keeping axes/ticks/labels inside the visible range while
+  panning;
 - the major tick interval is `maxPix = 100` -> `units = 100 / scale` rounded down to
   1/2/5 * 10^n (so roughly 50-100 px between labels);
 - pure rotation does not change the axis min/max/tick interval; `updateAxesDecoration`

@@ -73,6 +73,79 @@ def test_grid_linestyle_draws_dashes_and_dots() -> None:
     assert dotted.triangle_count > 0
 
 
+def test_axes_pin_to_cube_faces_when_zero_leaves_the_visible_range() -> None:
+    # Visible cube is x [3, 7], y [4, 8], z [5, 9]: the zero planes are all outside.
+    meshes = axes_meshes(2.0, center=(5.0, 6.0, 7.0), axis_radius=0.01)
+    x_axis = meshes["x"]
+    assert x_axis.bounds_min[0] == pytest.approx(3.0, abs=0.02)
+    assert x_axis.bounds_max[0] == pytest.approx(7.0, abs=0.02)
+    assert x_axis.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert x_axis.bounds_max[1] == pytest.approx(4.0, abs=0.02)
+    assert x_axis.bounds_min[2] == pytest.approx(5.0, abs=0.02)
+    assert x_axis.bounds_max[2] == pytest.approx(5.0, abs=0.02)
+
+    y_axis = meshes["y"]
+    assert y_axis.bounds_min[0] == pytest.approx(3.0, abs=0.02)
+    assert y_axis.bounds_max[0] == pytest.approx(3.0, abs=0.02)
+    assert y_axis.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert y_axis.bounds_max[1] == pytest.approx(8.0, abs=0.02)
+    assert y_axis.bounds_min[2] == pytest.approx(5.0, abs=0.02)
+    assert y_axis.bounds_max[2] == pytest.approx(5.0, abs=0.02)
+
+    z_axis = meshes["z"]
+    assert z_axis.bounds_min[0] == pytest.approx(3.0, abs=0.02)
+    assert z_axis.bounds_max[0] == pytest.approx(3.0, abs=0.02)
+    assert z_axis.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert z_axis.bounds_max[1] == pytest.approx(4.0, abs=0.02)
+    assert z_axis.bounds_min[2] == pytest.approx(5.0, abs=0.02)
+    assert z_axis.bounds_max[2] == pytest.approx(9.0, abs=0.02)
+
+
+def test_axis_clamping_is_independent_per_transverse_axis() -> None:
+    # x range contains 0, y is above 0 (pinned to y=4), z is below 0 (pinned to z=-5).
+    meshes = axes_meshes(2.0, center=(0.0, 6.0, -7.0), axis_radius=0.01)
+    x_axis = meshes["x"]
+    assert x_axis.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert x_axis.bounds_max[1] == pytest.approx(4.0, abs=0.02)
+    assert x_axis.bounds_min[2] == pytest.approx(-5.0, abs=0.02)
+    assert x_axis.bounds_max[2] == pytest.approx(-5.0, abs=0.02)
+    y_axis = meshes["y"]
+    assert y_axis.bounds_min[0] == pytest.approx(0.0, abs=0.02)
+    assert y_axis.bounds_min[2] == pytest.approx(-5.0, abs=0.02)
+    assert y_axis.bounds_max[2] == pytest.approx(-5.0, abs=0.02)
+    z_axis = meshes["z"]
+    assert z_axis.bounds_min[0] == pytest.approx(0.0, abs=0.02)
+    assert z_axis.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert z_axis.bounds_max[1] == pytest.approx(4.0, abs=0.02)
+
+
+def test_ticks_and_labels_follow_pinned_axes() -> None:
+    ticks = axis_ticks_meshes(2.0, step=1.0, tick_radius=0.01, tick_length=0.4,
+                              center=(5.0, 6.0, 7.0))
+    # Pinned x-axis at y=4, z=5; its ticks extend inward into the cube (y 4..4.4).
+    x_ticks = ticks["x"]
+    assert x_ticks.bounds_min[1] == pytest.approx(4.0, abs=0.02)
+    assert x_ticks.bounds_max[1] == pytest.approx(4.4, abs=0.02)
+    assert x_ticks.bounds_min[2] == pytest.approx(5.0, abs=0.02)
+    assert x_ticks.bounds_max[2] == pytest.approx(5.0, abs=0.02)
+
+    labels = axes_labels((2.0, 2.0, 2.0), step=1.0, center=(5.0, 6.0, 7.0))
+    assert all(label["kind"] != "origin" for label in labels)
+    x_tick = next(label for label in labels
+                  if label["axis"] == "x" and label["text"] == "5")
+    # x tick labels sit on the pinned x-axis; scene coords are (x, z, -y).
+    assert x_tick["sx"] == pytest.approx(5.0)
+    assert x_tick["sy"] == pytest.approx(5.0)
+    assert x_tick["sz"] == pytest.approx(-4.0)
+    # Axis names ride the pinned axes too.
+    by_text = {str(label["text"]): label for label in labels
+               if label["kind"] == "axis"}
+    assert by_text["x"]["sy"] == pytest.approx(5.0)
+    assert by_text["x"]["sz"] == pytest.approx(-4.0)
+    assert by_text["z"]["sx"] == pytest.approx(3.0)
+    assert by_text["z"]["sz"] == pytest.approx(-4.0)
+
+
 def test_bar_mesh_rejects_bad_parameters() -> None:
     with pytest.raises(ValueError):
         bar_mesh([], 0.0)
