@@ -477,9 +477,12 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   rotated ellipsoids, one/two-sheet hyperboloids, cones, elliptic/hyperbolic paraboloids,
   elliptic/hyperbolic cylinders and parabolic cylinders. Axis-aligned descriptors keep
   their old tuple shapes; rotated descriptors append `(e0, e1, e2)` as the last item.
-- **Remaining GGB quadric special cases**: rank-0 linear/plane and degenerate pair-of-
-  planes forms still fall back to Marching Cubes. Do not route a recognised sphere/
-  ellipsoid through `implicit_surface` again.
+- **Degenerate planes**: first-degree level sets and rank-0/rank-1/rank-2 degenerate
+  quadrics (`x+y+z=1`, `x^2-1=0`, `x^2-y^2=0`, `x*y=0`) are classified as
+  `("planes", ((point, normal), ...))` and rendered by `quadrics.plane_mesh` /
+  `planes_mesh`.  `plane_mesh` builds a large in-plane quad and clips it with `clip_mesh`;
+  no-real roots return an empty plane descriptor instead of falling through to Marching
+  Cubes. Do not route a recognised sphere/ellipsoid through `implicit_surface` again.
 - **Explicit surfaces / curves**: `DrawSurface3D` adaptive tessellation and `DrawCurve3D`
   adaptive `CurvePlotter`; `DrawImplicitSurface3D` uses CPU Marching Cubes.
 
@@ -499,9 +502,8 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - Spheres/ellipsoids, one-/two-sheet hyperboloids, cones, elliptic/hyperbolic
   paraboloids, elliptic/hyperbolic cylinders and parabolic cylinders use analytic
   parametric meshes (GGB ``DrawQuadric3D`` families), not Marching Cubes.
-- The demo host classifies second-degree expressions including rotated quadrics (principal-
-  axis decomposition); only ambiguous degenerate forms (e.g. planes/rank-0) still fall back
-  to Marching Cubes.
+- The demo host classifies first- and second-degree expressions, including rotated
+  quadrics (principal-axis decomposition) and degenerate planes (`("planes", ...)`).
 - Longitude follows GGB's ``calcSphereLongitudesNeeded`` screen-size rule; live zoom uses
   a lower fixed longitude and full analytic resolution is rebuilt when the gesture stops.
 

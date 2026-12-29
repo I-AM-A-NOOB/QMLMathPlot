@@ -9,6 +9,8 @@ from qmlmathplot3d import (
     circle_operations,
     clip_operations,
     ellipsoid_mesh,
+    plane_mesh,
+    planes_mesh,
     sphere_mesh,
 )
 
@@ -118,6 +120,29 @@ def test_eigen_decomposition_and_rigid_mesh_transform() -> None:
     # column basis e0=(0,1,0), e1=(0,0,1), e2=(1,0,0): (1,0,0) -> (2,4,4)
     assert moved.positions[0] == pytest.approx((2.0, 4.0, 4.0))
     assert moved.normals[0] == pytest.approx((0.0, 0.0, 1.0))
+
+
+def test_plane_and_degenerate_plane_meshes_clip_to_the_cube() -> None:
+    view = _view()
+    bounds_min, bounds_max = (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0)
+    plane = plane_mesh((0.0, 0.0, 0.0), (1.0, 1.0, 1.0), view,
+                       bounds_min=bounds_min, bounds_max=bounds_max)
+    assert plane.triangle_count > 0
+    assert all(-1.0 - 1e-9 <= c <= 1.0 + 1e-9
+               for p in plane.positions for c in p)
+    assert max(abs(sum(p)) for p in plane.positions) == pytest.approx(0.0, abs=1e-9)
+    for n in plane.normals:
+        assert n == pytest.approx((1.0 / math.sqrt(3.0),) * 3, abs=1e-9)
+
+    paired = planes_mesh((((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+                          ((-1.0, 0.0, 0.0), (1.0, 0.0, 0.0))),
+                         view, bounds_min=bounds_min, bounds_max=bounds_max)
+    assert paired.triangle_count > 0
+    assert {round(p[0], 6) for p in paired.positions} == {-1.0, 1.0}
+
+    outside = plane_mesh((5.0, 0.0, 0.0), (1.0, 0.0, 0.0), view,
+                         bounds_min=bounds_min, bounds_max=bounds_max)
+    assert outside.triangle_count == 0
 
 
 def test_clip_mesh_trims_analytic_quadrics_to_the_clipping_cube() -> None:

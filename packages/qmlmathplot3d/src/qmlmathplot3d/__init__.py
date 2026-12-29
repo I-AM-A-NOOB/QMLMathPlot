@@ -40,6 +40,8 @@ from .quadrics import (
     hyperboloid_mesh,
     parabolic_cylinder_mesh,
     paraboloid_mesh,
+    plane_mesh,
+    planes_mesh,
     sphere_mesh,
     symmetric_eigen_3x3,
     transform_mesh,
@@ -63,7 +65,8 @@ __all__ = ["__version__", "themes", "CurveView3D", "SurfaceMesh", "AdaptiveSurfa
            "clip_operations", "plot_curve3d", "tube_mesh",
            "calc_sphere_longitudes", "sphere_mesh", "ellipsoid_mesh",
            "hyperboloid_mesh", "cone_mesh", "paraboloid_mesh", "cylinder_mesh",
-           "parabolic_cylinder_mesh", "symmetric_eigen_3x3", "transform_mesh",
+           "parabolic_cylinder_mesh", "plane_mesh", "planes_mesh",
+           "symmetric_eigen_3x3", "transform_mesh",
            "axes_labels", "axes_meshes", "axis_ticks_meshes",
            "bar_mesh",
            "grid_mesh", "nice_range", "camera_axis_layout", "SurfaceGeometry"]

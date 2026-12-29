@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from .meshclip import clip_mesh
 from .surface import Point, SurfaceMesh
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ __all__ = [
     "paraboloid_mesh",
     "cylinder_mesh",
     "parabolic_cylinder_mesh",
+    "plane_mesh",
+    "planes_mesh",
     "symmetric_eigen_3x3",
     "transform_mesh",
 ]
@@ -125,6 +128,77 @@ def transform_mesh(mesh: SurfaceMesh, rotation: tuple[Point, Point, Point],
     ys = [p[1] for p in positions]
     zs = [p[2] for p in positions]
     return SurfaceMesh(tuple(positions), tuple(normals), tuple(mesh.indices),
+                       (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
+
+
+def plane_mesh(point: Point, normal: Point, view: "CurveView3D | None" = None, *,
+                bounds_min: Point = (-1.0, -1.0, -1.0),
+                bounds_max: Point = (1.0, 1.0, 1.0)) -> SurfaceMesh:
+    """Clip one analytic plane to the visible clipping cube.
+
+    The plane is ``normal · (p - point) = 0``.  A large in-plane quad is constructed and
+    clipped with the same Sutherland-Hodgman pass as analytic quadrics; this keeps flat
+    level sets (and degenerate quadrics such as ``x^2 - 1 = 0``) exact without Marching
+    Cubes.
+    """
+    del view
+    length = math.sqrt(_dot(normal, normal))
+    if length <= 1e-15:
+        raise ValueError("plane normal must be nonzero")
+    n = (normal[0] / length, normal[1] / length, normal[2] / length)
+    box_center = tuple(0.5 * (bounds_min[i] + bounds_max[i]) for i in range(3))
+    distance = _dot((box_center[0] - point[0], box_center[1] - point[1],
+                     box_center[2] - point[2]), n)
+    center = (box_center[0] - distance * n[0],
+              box_center[1] - distance * n[1],
+              box_center[2] - distance * n[2])
+    helper = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = _normalize(_cross(helper, n))
+    v = _cross(n, u)
+    ex = 0.5 * (bounds_max[0] - bounds_min[0])
+    ey = 0.5 * (bounds_max[1] - bounds_min[1])
+    ez = 0.5 * (bounds_max[2] - bounds_min[2])
+    half = max(1.0, math.sqrt(ex * ex + ey * ey + ez * ez)) * 1.5
+    positions = tuple(
+        (center[0] + su * half * u[0] + sv * half * v[0],
+         center[1] + su * half * u[1] + sv * half * v[1],
+         center[2] + su * half * u[2] + sv * half * v[2])
+        for su, sv in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))
+    )
+    mesh = SurfaceMesh(
+        positions,
+        (n, n, n, n),
+        (0, 1, 2, 0, 2, 3),
+        (min(p[0] for p in positions), min(p[1] for p in positions),
+         min(p[2] for p in positions)),
+        (max(p[0] for p in positions), max(p[1] for p in positions),
+         max(p[2] for p in positions)),
+    )
+    return clip_mesh(mesh, bounds_min, bounds_max)
+
+
+def planes_mesh(planes: tuple[tuple[Point, Point], ...],
+                view: "CurveView3D | None" = None, *,
+                bounds_min: Point = (-1.0, -1.0, -1.0),
+                bounds_max: Point = (1.0, 1.0, 1.0)) -> SurfaceMesh:
+    """Combine one or more analytic planes (double/intersecting degenerate quadrics)."""
+    positions: list[Point] = []
+    normals: list[Point] = []
+    indices: list[int] = []
+    for point, normal in planes:
+        part = plane_mesh(point, normal, view, bounds_min=bounds_min, bounds_max=bounds_max)
+        if not part.positions:
+            continue
+        base = len(positions)
+        positions.extend(part.positions)
+        normals.extend(part.normals)
+        indices.extend(base + index for index in part.indices)
+    if not positions:
+        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    return SurfaceMesh(tuple(positions), tuple(normals), tuple(indices),
                        (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
 
 

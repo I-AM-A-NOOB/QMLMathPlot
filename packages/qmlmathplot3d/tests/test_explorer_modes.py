@@ -309,6 +309,36 @@ def test_quadric_classifier_covers_ggb_analytic_families() -> None:
     assert module._quadric_from_expression("z - x*x")[0] == "parabolic_cylinder"
 
 
+def test_degenerate_quadrics_render_analytic_planes() -> None:
+    module = _explorer_module()
+    cases = {
+        "x + y + z - 1": 1,
+        "x*x - 1": 2,
+        "x*x - y*y": 2,
+        "x*y": 2,
+    }
+    for text, plane_count in cases.items():
+        quadric = module._quadric_from_expression(text)
+        assert quadric is not None and quadric[0] == "planes", text
+        assert len(quadric[1]) == plane_count, text
+        geometry = _Geometry()
+        explorer = module.SurfaceExplorer(geometry)
+        explorer.setMode("implicit")
+        explorer.setExpression(text)
+        assert explorer._quadric is not None and explorer._quadric[0] == "planes"
+        mesh = geometry.mesh
+        assert mesh is not None and mesh.triangle_count > 0, text
+        assert explorer.error == ""
+        if text == "x + y + z - 1":
+            assert max(abs(sum(p) - 1.0) for p in mesh.positions) < 1e-9
+        elif text == "x*x - 1":
+            assert max(abs(abs(p[0]) - 1.0) for p in mesh.positions) < 1e-9
+        elif text == "x*x - y*y":
+            assert max(abs(p[0] * p[0] - p[1] * p[1]) for p in mesh.positions) < 1e-9
+        else:
+            assert max(abs(p[0] * p[1]) for p in mesh.positions) < 1e-9
+
+
 def test_implicit_mode_uses_analytic_quadric_meshes() -> None:
     module = _explorer_module()
     geometry = _Geometry()

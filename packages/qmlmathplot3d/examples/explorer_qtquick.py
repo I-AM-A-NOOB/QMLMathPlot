@@ -40,6 +40,7 @@ from qmlmathplot3d import (
     parabola_operations,
     parabolic_cylinder_mesh,
     paraboloid_mesh,
+    planes_mesh,
     plot_curve3d,
     regular_surface,
     sphere_mesh,
@@ -724,6 +725,10 @@ class SurfaceExplorer(QObject):
                     mesh = _rotated_quadric_mesh(
                         quadric[:-1], rotation, view, bounds_min, bounds_max, longitude,
                     )
+                elif kind == "planes":
+                    mesh = planes_mesh(
+                        quadric[1], view, bounds_min=bounds_min, bounds_max=bounds_max,
+                    )
                 elif kind == "ellipsoid":
                     _, center, radii = quadric
                     if (max(radii) - min(radii)
@@ -1002,10 +1007,31 @@ def _project_basis(lin: tuple[float, float, float],
 
 
 def _combine_basis(basis: tuple[tuple[float, float, float], ...],
-                   local: tuple[float, float, float]) -> tuple[float, float, float]:
+                    local: tuple[float, float, float]) -> tuple[float, float, float]:
     return (sum(basis[i][0] * local[i] for i in range(3)),
             sum(basis[i][1] * local[i] for i in range(3)),
             sum(basis[i][2] * local[i] for i in range(3)))
+
+
+def _unit3(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    length = math.hypot(v[0], v[1], v[2])
+    if length <= 1e-15:
+        return (0.0, 0.0, 1.0)
+    return (v[0] / length, v[1] / length, v[2] / length)
+
+
+def _plane_descriptor(lin, g):
+    """Return an analytic plane descriptor for ``a*x+b*y+c*z+g = 0``."""
+    a, b, c = (float(v) for v in lin)
+    d = float(g)
+    norm = math.hypot(a, b, c)
+    scale = max(1.0, abs(a), abs(b), abs(c), abs(d))
+    if norm <= 1e-12 * scale:
+        return None
+    n = (a / norm, b / norm, c / norm)
+    point = (-d * a / (norm * norm), -d * b / (norm * norm),
+             -d * c / (norm * norm))
+    return ("planes", ((point, n),))
 
 
 def _quadric_rotation(quadric):
@@ -1087,7 +1113,7 @@ def _general_quadric(q, cross, lin, g):
     tol = 1e-9 * scale
     rank = sum(1 for d in vals if abs(d) > tol)
     if rank == 0:
-        return None
+        return _plane_descriptor(lin_t, g)
 
     if rank == 3:
         d = vals
@@ -1157,7 +1183,11 @@ def _general_quadric(q, cross, lin, g):
             radii = (math.sqrt(rhs / abs(d0)), math.sqrt(rhs / abs(d1)), 1.0)
             return ("cylinder", center, radii, 2, False, 1.0, basis)
         if abs(k) <= tol:
-            return None
+            r0 = math.sqrt(abs(d0))
+            r1 = math.sqrt(abs(d1))
+            n0 = _unit3(_combine_basis(basis, (r0, r1, 0.0)))
+            n1 = _unit3(_combine_basis(basis, (r0, -r1, 0.0)))
+            return ("planes", ((center, n0), (center, n1)))
         rhs = -su * k
         radii = (math.sqrt(abs(rhs) / abs(d0)), math.sqrt(abs(rhs) / abs(d1)), 1.0)
         return ("cylinder", center, radii, 2, True, 1.0 if rhs > 0 else -1.0, basis)
@@ -1169,7 +1199,18 @@ def _general_quadric(q, cross, lin, g):
     p0 = -a[0] / (2.0 * d0)
     null_norm = math.hypot(a[1], a[2])
     if null_norm <= tol:
-        return None
+        if abs(k) <= tol:
+            offsets = (p0,)
+        elif d0 * k < 0.0:
+            r = math.sqrt(-k / d0)
+            offsets = (p0 - r, p0 + r)
+        else:
+            return ("planes", ())
+        normal = _unit3(basis[0])
+        return ("planes", tuple(
+            (_combine_basis(basis, (u_val, 0.0, 0.0)), normal)
+            for u_val in offsets
+        ))
     bvec = (a[1] * basis[1][0] + a[2] * basis[2][0],
             a[1] * basis[1][1] + a[2] * basis[2][1],
             a[1] * basis[1][2] + a[2] * basis[2][2])
@@ -1205,7 +1246,15 @@ def _quadric_from_expression(text: str):
         poly = sp.Poly(expression, x, y, z)
     except Exception:
         return None
-    if poly.total_degree() != 2:
+    degree = poly.total_degree()
+    if degree == 1:
+        return _plane_descriptor(
+            [float(sp.N(poly.coeff_monomial(x))),
+             float(sp.N(poly.coeff_monomial(y))),
+             float(sp.N(poly.coeff_monomial(z)))],
+            float(sp.N(poly.coeff_monomial(1))),
+        )
+    if degree != 2:
         return None
 
     def c(*monom) -> float:
@@ -1298,6 +1347,16 @@ def _quadric_from_expression(text: str):
             a = math.sqrt(rhs / abs(qu))
             b = math.sqrt(rhs / abs(qv))
             return ("cylinder", tuple(center), (a, b, 1.0), w_idx, False, 1.0)
+        if abs(k2) <= 1e-12:
+            n0 = [0.0, 0.0, 0.0]
+            n1 = [0.0, 0.0, 0.0]
+            n0[u_idx] = math.sqrt(abs(qu))
+            n0[v_idx] = math.sqrt(abs(qv))
+            n1[u_idx] = math.sqrt(abs(qu))
+            n1[v_idx] = -math.sqrt(abs(qv))
+            point = tuple(center)
+            return ("planes", ((point, _unit3(tuple(n0))),
+                               (point, _unit3(tuple(n1)))))
         rhs = -su * k2
         if abs(rhs) <= 1e-12:
             return None
@@ -1310,6 +1369,28 @@ def _quadric_from_expression(text: str):
     if len(nonzero_q) == 1:
         u_idx = nonzero_q[0]
         free = [i for i in range(3) if i != u_idx]
+        qu = q[u_idx]
+        cu = -lin[u_idx] / (2 * qu)
+        k1 = g - lin[u_idx] ** 2 / (4 * qu)
+        # With no linear term in the free axes the level set is one (double) plane or
+        # two parallel planes: q_u (u-cu)^2 + k1 = 0.
+        if all(abs(lin[i]) <= 1e-12 for i in free):
+            base = [0.0, 0.0, 0.0]
+            base[u_idx] = cu
+            normal = [0.0, 0.0, 0.0]
+            normal[u_idx] = 1.0
+            normal_t = tuple(normal)
+            if abs(k1) <= 1e-12:
+                return ("planes", ((tuple(base), normal_t),))
+            if qu * k1 < 0.0:
+                r = math.sqrt(-k1 / qu)
+                p_lo = list(base)
+                p_hi = list(base)
+                p_lo[u_idx] = cu - r
+                p_hi[u_idx] = cu + r
+                return ("planes", ((tuple(p_lo), normal_t),
+                                   (tuple(p_hi), normal_t)))
+            return ("planes", ())
         # find the opening axis w among the two zero terms; the other is the free extrusion
         w_candidates = [i for i in free if abs(lin[i]) > 1e-12]
         if len(w_candidates) != 1:
@@ -1318,9 +1399,6 @@ def _quadric_from_expression(text: str):
         v_idx = next(i for i in free if i != w_idx)
         if abs(lin[v_idx]) > 1e-12:
             return None
-        qu = q[u_idx]
-        cu = -lin[u_idx] / (2 * qu)
-        k1 = g - lin[u_idx] ** 2 / (4 * qu)
         fw = lin[w_idx]
         center = [0.0, 0.0, 0.0]
         center[u_idx] = cu
