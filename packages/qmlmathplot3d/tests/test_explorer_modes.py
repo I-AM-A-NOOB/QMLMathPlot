@@ -215,43 +215,6 @@ def test_pan_target_moves_sampling_and_axes_center() -> None:
     assert layout_center == pytest.approx((1.0, -3.0, 2.0))
 
 
-def test_panned_z_clips_explicit_surface_and_grid_to_visible_cube() -> None:
-    module = _explorer_module()
-    geometry = _Geometry()
-    grid_geometry = _Geometry()
-    explorer = module.SurfaceExplorer(geometry, grid_geometry=grid_geometry)
-    explorer.setMode("surface")
-
-    # QtQuick3D scene target Y is math z.  Pushing z far below the function's
-    # sin(x)*cos(y) range leaves the explicit surface and z=0 grid outside the
-    # clipping cube; neither may keep floating outside the visible z range.
-    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, -6.0, 0.0)
-    assert geometry.mesh is not None and geometry.mesh.triangle_count == 0
-    assert grid_geometry.mesh is not None and grid_geometry.mesh.triangle_count == 0
-
-    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, 0.0, 0.0)
-    assert geometry.mesh is not None and geometry.mesh.triangle_count > 0
-    assert grid_geometry.mesh is not None and grid_geometry.mesh.triangle_count > 0
-
-
-def test_explicit_surface_is_clipped_at_a_partial_z_bound() -> None:
-    from qmlmathplot3d import camera_axis_layout
-
-    module = _explorer_module()
-    geometry = _Geometry()
-    explorer = module.SurfaceExplorer(geometry)
-    explorer.setMode("surface")
-    extents, _ = camera_axis_layout(9.0, 45.0, 900.0, 700.0)
-    ez = extents[2]
-    target_z = -1.8
-    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, target_z, 0.0)
-    mesh = geometry.mesh
-    assert mesh is not None and mesh.triangle_count > 0
-    assert mesh.bounds_min[2] >= target_z - ez - 1e-6
-    assert mesh.bounds_max[2] <= target_z + ez + 1e-6
-    assert mesh.bounds_max[2] == pytest.approx(target_z + ez, abs=0.05)
-
-
 def test_quadric_classifier_covers_rotated_analytic_families() -> None:
     module = _explorer_module()
     cases = {

@@ -834,7 +834,6 @@ class SurfaceExplorer(QObject):
                     min_depth=1,
                     view=view,
                 )
-            mesh = clip_mesh(mesh, bounds_min, bounds_max)
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
@@ -915,15 +914,9 @@ class SurfaceExplorer(QObject):
             self._extent = max(extents)
             self._step = step
             if self._grid_geometry is not None:
-                ex, ey, ez = extents
-                tx, ty, tz = center
-                if tz - ez <= 0.0 <= tz + ez:
-                    self._grid_geometry.set_mesh(
-                        grid_mesh(extents, step=step, radius=grid_radius, center=center,
-                                  line_style=grid_style))
-                else:
-                    self._grid_geometry.set_mesh(
-                        SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+                self._grid_geometry.set_mesh(
+                    grid_mesh(extents, step=step, radius=grid_radius, center=center,
+                              line_style=grid_style))
             axes = axes_meshes(extents, axis_radius=axis_radius, center=center)
             ticks = axis_ticks_meshes(extents, step=step, tick_radius=tick_radius,
                                       tick_length=tick_length, center=center)

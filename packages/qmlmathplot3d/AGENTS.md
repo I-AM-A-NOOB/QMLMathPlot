@@ -311,9 +311,6 @@ axis through `(0, 0, 0)` outside the cube, the axis is pinned to the nearest fac
 of floating far away.  Ticks follow the pinned axis and extend inward at a face; the
 origin label is omitted once any zero plane is outside the visible cube.  This mirrors the
 2-D `PlotFurniture.qml` axis pinning (`test_axis_pins_to_the_edge_when_the_origin_is_off_screen`).
-The z axis `z` extent is `center_z ± ez` just like x/y; explicit surfaces and the z=0 grid
-are clipped/hidden when panning moves the visible z range away from them, so the whole
-cube stays self-consistent (`test_panned_z_clips_explicit_surface_and_grid_to_visible_cube`).
 
 ## Themes (Matplotlib style sheets)
 
@@ -330,10 +327,7 @@ a theme rebuilds axis/tick/label/grid geometry for widths and line style and upd
 material colours through `styleChanged`.  `grid_mesh(..., line_style=...)` implements
 Matplotlib's `-`/`--`/`:`/`-.` grid styles using short bar dashes (themes `bmh` and
 `classic` exercise dashed/dotted grids); the style is part of the explorer's layout
-cache key.  The explorer hides the z=0 grid when the camera-panned z range no longer
-contains z=0, and explicit `z=f(x,y)` meshes are clipped with `clip_mesh` to the same
-visible cube as quadrics/curves, so panning z does not leave the surface floating outside
-the axis range.
+cache key.
 The QML scene has no per-axis X/Y/Z colours anymore: all axes use `axisColor` and all ticks
 `tickColor`.
 
