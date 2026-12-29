@@ -215,6 +215,41 @@ def test_pan_target_moves_sampling_and_axes_center() -> None:
     assert layout_center == pytest.approx((1.0, -3.0, 2.0))
 
 
+def test_panned_z_clips_explicit_surface_and_grid_to_visible_cube() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    grid_geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, grid_geometry=grid_geometry)
+    explorer.setMode("surface")
+
+    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, -6.0, 0.0)
+    assert geometry.mesh is not None and geometry.mesh.triangle_count == 0
+    assert grid_geometry.mesh is not None and grid_geometry.mesh.triangle_count == 0
+
+    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, 0.0, 0.0)
+    assert geometry.mesh is not None and geometry.mesh.triangle_count > 0
+    assert grid_geometry.mesh is not None and grid_geometry.mesh.triangle_count > 0
+
+
+def test_explicit_surface_stays_clipped_after_async_refinement() -> None:
+    from qmlmathplot3d import camera_axis_layout
+
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, async_refine=True)
+    explorer.setMode("surface")
+    explorer.setView(28.0, 24.0, 9.0, 900.0, 700.0, False, 0.0, -1.8, 0.0)
+    while explorer._builder is not None:
+        explorer._refine_step()
+    mesh = geometry.mesh
+    extents, _ = camera_axis_layout(9.0, 45.0, 900, 700)
+    ez = extents[2]
+    assert mesh is not None and mesh.triangle_count > 0
+    assert mesh.bounds_min[2] >= -1.8 - ez - 1e-6
+    assert mesh.bounds_max[2] <= -1.8 + ez + 1e-6
+    assert mesh.bounds_max[2] == pytest.approx(-1.8 + ez, abs=0.05)
+
+
 def test_quadric_classifier_covers_rotated_analytic_families() -> None:
     module = _explorer_module()
     cases = {

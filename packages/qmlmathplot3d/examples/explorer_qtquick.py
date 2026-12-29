@@ -639,7 +639,16 @@ class SurfaceExplorer(QObject):
         self._refine_timer.stop()
         self._builder = None
         started = time.perf_counter()
-        mesh = builder.mesh()
+        extents, _ = camera_axis_layout(
+            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
+        )
+        ex, ey, ez = extents
+        tx, ty, tz = self._target
+        mesh = clip_mesh(
+            builder.mesh(),
+            (tx - ex, ty - ey, tz - ez),
+            (tx + ex, ty + ey, tz + ez),
+        )
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
         self._geometry.set_mesh(mesh)
@@ -834,6 +843,7 @@ class SurfaceExplorer(QObject):
                     min_depth=1,
                     view=view,
                 )
+            mesh = clip_mesh(mesh, bounds_min, bounds_max)
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
         self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
@@ -914,9 +924,15 @@ class SurfaceExplorer(QObject):
             self._extent = max(extents)
             self._step = step
             if self._grid_geometry is not None:
+                # The z=0 grid is part of the clipping cube: hide it when panning z
+                # moves the visible range off the plane.
+                visible_zero = abs(center[2]) <= extents[2]
                 self._grid_geometry.set_mesh(
                     grid_mesh(extents, step=step, radius=grid_radius, center=center,
-                              line_style=grid_style))
+                              line_style=grid_style)
+                    if visible_zero
+                    else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+                )
             axes = axes_meshes(extents, axis_radius=axis_radius, center=center)
             ticks = axis_ticks_meshes(extents, step=step, tick_radius=tick_radius,
                                       tick_length=tick_length, center=center)

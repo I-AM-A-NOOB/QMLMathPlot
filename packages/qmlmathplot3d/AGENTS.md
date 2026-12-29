@@ -520,4 +520,10 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   (Sutherland-Hodgman per triangle, interpolating normals). It is a fast no-op when all
   vertices are already inside; the explorer clips analytic quadrics to the visible box.
 - Curve/conic paths use `clip_operations` on the same box before tube generation.
+- Explicit `z=f(x,y)` meshes are clipped to the same visible cube in both the live
+  `_rebuild()` path and the settled `_refine_step()` path. The settled path runs
+  `AdaptiveSurfaceBuilder.mesh()` asynchronously and bypasses `_rebuild()`, so clipping only
+  in `_rebuild()` made z clipping appear to work while dragging and disappear at rest.
+  The explorer hides the z=0 grid when the panned z range no longer contains z=0; axis
+  line/tick/label pinning is unchanged.
 
