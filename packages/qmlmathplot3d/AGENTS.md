@@ -364,8 +364,12 @@ visible range, a 24x24 regular preview surface (`regular_surface`, ~1.4 ms) so t
 visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (30 ms
 after the gesture) rebuilds the full adaptive mesh once.  Full adaptive rebuilds on every
 live tick jittered fast zooms.  Parsed Python callables are cached per expression/mode.  The
-full Python tessellation (~70 ms for the default surface) is still the bottleneck, not
-QtQuick3D geometry upload.
+full Python tessellation (~17 ms for the default surface after caching `CurveView3D`'s
+projection basis/focal instead of rebuilding it inside every `project()` call, which was
+~60% of the adaptive-build profile). `implicit_surface` gathers the 8 cube-corner values
+by direct flat indices and builds the corner-index tuple only for surface cells, cutting
+the default 25^3 sphere build from ~43 ms to ~30 ms. The remaining cost is still CPU
+sampling/mesh generation, not QtQuick3D geometry upload.
 
 ## First milestones
 

@@ -16,7 +16,7 @@ aware tube mesh.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Iterable
 
 if TYPE_CHECKING:
@@ -102,6 +102,12 @@ class CurveView3D:
     height: int = 600
     near: float = 1e-4
     far: float = 1e9
+    _forward: Point = field(init=False, repr=False, compare=False)
+    _right: Point = field(init=False, repr=False, compare=False)
+    _true_up: Point = field(init=False, repr=False, compare=False)
+    _focal: float = field(init=False, repr=False, compare=False)
+    _half_width: float = field(init=False, repr=False, compare=False)
+    _half_height: float = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.width <= 0 or self.height <= 0:
@@ -112,27 +118,35 @@ class CurveView3D:
         if _norm(forward) <= 1e-12:
             raise ValueError("eye and target must differ")
         forward = _normalize(forward)
-        right = _cross(forward, self.up)
-        if _norm(right) <= 1e-12:
+        right_raw = _cross(forward, self.up)
+        if _norm(right_raw) <= 1e-12:
             raise ValueError("up must not be parallel to the view direction")
+        right = _normalize(right_raw)
+        focal = self.height / (2.0 * math.tan(math.radians(self.fov_deg) * 0.5))
+        object.__setattr__(self, "_forward", forward)
+        object.__setattr__(self, "_right", right)
+        object.__setattr__(self, "_true_up", _cross(right, forward))
+        object.__setattr__(self, "_focal", focal)
+        object.__setattr__(self, "_half_width", self.width * 0.5)
+        object.__setattr__(self, "_half_height", self.height * 0.5)
 
     @property
     def _basis(self) -> tuple[Point, Point, Point]:
-        forward = _normalize(_sub(self.target, self.eye))
-        right = _normalize(_cross(forward, self.up))
-        true_up = _cross(right, forward)
-        return forward, right, true_up
+        return self._forward, self._right, self._true_up
 
     def project(self, point: Point) -> tuple[float, float, float] | None:
         """Project a math (z-up) point to (x, y, depth) in logical viewport pixels."""
-        forward, right, true_up = self._basis
-        rel = _sub(point, self.eye)
-        depth = _dot(rel, forward)
-        if depth <= self.near or depth >= self.far:
+        ex, ey, ez = self.eye
+        rx, ry, rz = point[0] - ex, point[1] - ey, point[2] - ez
+        fx, fy, fz = self._forward
+        depth = rx * fx + ry * fy + rz * fz
+        if not (self.near < depth < self.far):
             return None
-        focal = self.height / (2.0 * math.tan(math.radians(self.fov_deg) * 0.5))
-        sx = self.width * 0.5 + _dot(rel, right) / depth * focal
-        sy = self.height * 0.5 - _dot(rel, true_up) / depth * focal
+        rgx, rgy, rgz = self._right
+        ux, uy, uz = self._true_up
+        inv_depth_focal = self._focal / depth
+        sx = self._half_width + (rx * rgx + ry * rgy + rz * rgz) * inv_depth_focal
+        sy = self._half_height - (rx * ux + ry * uy + rz * uz) * inv_depth_focal
         return (sx, sy, depth)
 
     def is_on_view(self, point: Point) -> bool:
@@ -168,9 +182,8 @@ class CurveView3D:
         return (b[0] - a[0], b[1] - a[1])
 
     def world_per_pixel(self, point: Point) -> float:
-        forward, _right, _up = self._basis
-        depth = max(self.near, _dot(_sub(point, self.eye), forward))
-        return 2.0 * depth * math.tan(math.radians(self.fov_deg) * 0.5) / self.height
+        depth = max(self.near, _dot(_sub(point, self.eye), self._forward))
+        return depth / self._focal
 
 
 def _angle_between(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -198,8 +211,7 @@ def _screen_diff(view: CurveView3D, a: Point, b: Point) -> tuple[float, float]:
     forward, right, up = view._basis
     mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
     depth = _dot(_sub(mid, view.eye), forward)
-    focal = view.height / (2.0 * math.tan(math.radians(view.fov_deg) * 0.5))
-    scale = focal / depth if depth > view.near else 1.0 / view.world_per_pixel(mid)
+    scale = view._focal / depth if depth > view.near else 1.0 / view.world_per_pixel(mid)
     delta = _sub(b, a)
     return (_dot(delta, right) * scale, -_dot(delta, up) * scale)
 

@@ -305,24 +305,29 @@ def implicit_surface(
         normals.append(normalize(gradient(*p)))
         return vertex_cache[key]
 
+    plane = sy * sz
     for i in range(nx):
         x0, x1 = xmin + i * dx, xmin + (i + 1) * dx
+        ix0 = i * plane
+        ix1 = ix0 + plane
         for j in range(ny):
             y0, y1 = ymin + j * dy, ymin + (j + 1) * dy
+            jx0 = ix0 + j * sz
+            jx1 = jx0 + sz
+            kx0 = ix1 + j * sz
+            kx1 = kx0 + sz
             for k in range(nz):
-                z0, z1 = zmin + k * dz, zmin + (k + 1) * dz
-                gidx = tuple(
-                    (i + ox, j + oy, k + oz) for ox, oy, oz in corner_offsets
-                )
-                cval = tuple(
-                    values[(gi * sy + gj) * sz + gk] for gi, gj, gk in gidx
+                # GGB Cube corner order: (0,1,1),(1,1,1),(1,1,0),(0,1,0),
+                # (0,0,1),(1,0,1),(1,0,0),(0,0,0).
+                k1 = k + 1
+                cval = (
+                    values[jx1 + k1], values[kx1 + k1],
+                    values[kx1 + k], values[jx1 + k],
+                    values[jx0 + k1], values[kx0 + k1],
+                    values[kx0 + k], values[jx0 + k],
                 )
                 if not all(math.isfinite(v) for v in cval):
                     continue
-                cpos = (
-                    (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0),
-                    (x0, y0, z1), (x1, y0, z1), (x1, y0, z0), (x0, y0, z0),
-                )
                 config = 0
                 for v, value in enumerate(cval):
                     if value > 0.0:
@@ -331,6 +336,13 @@ def implicit_surface(
                     continue
                 if config > 0x7F:
                     config ^= 0xFF
+                z0 = zmin + k * dz
+                gidx = tuple((i + ox, j + oy, k + oz)
+                             for ox, oy, oz in corner_offsets)
+                cpos = (
+                    (x0, y1, z0 + dz), (x1, y1, z0 + dz), (x1, y1, z0), (x0, y1, z0),
+                    (x0, y0, z0 + dz), (x1, y0, z0 + dz), (x1, y0, z0), (x0, y0, z0),
+                )
                 table = _EDGE_TABLE[config]
                 for t_index in range(0, len(table), 3):
                     tri: list[int] = []
