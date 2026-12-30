@@ -1,7 +1,7 @@
 """Qt Quick 3D explorer demo: expression input, adaptive surface quality, orbit camera.
 
 Run:
-    uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py
+    uv run python examples/qmlmathplot3d/explorer_qtquick.py
 
 The demo uses SymPy only in the host process to turn the text expression into a Python
 callable; the library itself still consumes geometry/Program data and does not parse text.

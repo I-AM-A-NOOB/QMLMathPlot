@@ -1,7 +1,7 @@
 """Qt Quick with the calculator in its own process: the isolation example.
 
-    python examples/process_calculator.py                  # show the window
-    python examples/process_calculator.py --check-isolation  # assert no sympy in this process
+    python examples/qmlmathplot/process_calculator.py                  # show the window
+    python examples/qmlmathplot/process_calculator.py --check-isolation  # assert no sympy in this process
 
 The library never starts a process: this launcher asks the worker for a ``Program``, then
 hands it to the model with ``Plot.add_program``. The template for a real host (Symplify) is

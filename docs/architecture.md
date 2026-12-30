@@ -79,7 +79,7 @@ work without any source.
 | calculator process (optional, host-owned) | SymPy / any expression compiler | touch Qt objects |
 | CPU paint (GUI thread) | `curveplotter` + `QPainterPath` in cpu mode | block the event loop for long sampling |
 
-The library does not start or manage a calculator process. `examples/process_calculator.py`
+The library does not start or manage a calculator process. `examples/qmlmathplot/process_calculator.py`
 shows a host doing it: the worker returns a `Program`, the UI calls `Plot.add_program`.
 
 ## Renderers

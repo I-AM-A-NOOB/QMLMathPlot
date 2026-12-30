@@ -1,7 +1,7 @@
 // Qt Quick explorer demo: a function input field plus the neighbours that usually fight
 // over events, to check that the plot coexists with them.
 //
-// This is the Qt Quick counterpart of examples/explorer_qtwidgets.py. What it exercises:
+// This is the Qt Quick explorer demo. What it exercises:
 //   * TextField: press Enter (or the Draw button) to re-plot. The plot never joins the
 //     tab-focus chain, so typing keeps focus.
 //   * SplitView: drag the handle and resize; the plot fills its pane at any size. (The

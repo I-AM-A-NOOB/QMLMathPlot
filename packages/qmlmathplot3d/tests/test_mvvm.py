@@ -213,7 +213,8 @@ def test_explorer_automatic_camera_rebuild_uses_plot3d_camera(app) -> None:
     from pathlib import Path
 
     pytest.importorskip("sympy")
-    path = Path(__file__).resolve().parents[1] / "examples" / "explorer_qtquick.py"
+    path = (Path(__file__).resolve().parents[3] / "examples" / "qmlmathplot3d"
+            / "explorer_qtquick.py")
     spec = importlib.util.spec_from_file_location("explorer_qtquick_mvvm", path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None

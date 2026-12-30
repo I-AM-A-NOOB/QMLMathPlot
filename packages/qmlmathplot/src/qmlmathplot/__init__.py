@@ -48,8 +48,8 @@ Model, without Qt widgets:
     curve.expression = "sin(2/x)"          # the shader bakes asynchronously
     plot.theme = "ggplot"                  # Matplotlib's style sheets, see qmlmathplot.themes
 
-Demos: ``examples/minimal.py``, ``examples/explorer_qtquick.py``,
-``examples/process_calculator.py``, ``examples/widget_minimal.py``.
+Demos: ``examples/qmlmathplot/minimal.py``, ``examples/qmlmathplot/explorer_qtquick.py``,
+``examples/qmlmathplot/process_calculator.py``, ``examples/qmlmathplot/widget_minimal.py``.
 Design notes: ``docs/api-design.md``.
 """
 

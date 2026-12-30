@@ -53,7 +53,7 @@ requires it.
   ```
   Without a source, `add_curve("sin(x)")` raises `ProgramSourceMissingError`;
   `add_program()` and `add_points()` always work. `qmlmathplot.calc` (SymPy) and
-  `examples/process_calculator.py` (a process round trip) are optional front ends.
+  `examples/qmlmathplot/process_calculator.py` (a process round trip) are optional front ends.
 - `add_curve` returns with the `Program` already resolved; **only the qsb bake is
   asynchronous** (`curve.shadersChanged`; a failed edit keeps the previous program and
   drawing). `Curve.expr` was removed; use `curve.program`.
@@ -120,17 +120,19 @@ plot.plot.theme = "ggplot"
 Standalone window / command line:
 
 ```
-uv run qmlmathplot "sin(1/x)"                    # equivalent to python examples/minimal.py …
+uv run qmlmathplot "sin(1/x)"                    # equivalent to python examples/qmlmathplot/minimal.py …
 uv run qmlmathplot --backend d3d11 "sin(1/x)"    # force a specific backend
 uv run qmlmathplot --msaa 2 "sin(1/x)"          # smaller MSAA target
-python examples/widget_minimal.py               # QtWidgets host
-python examples/process_calculator.py           # calculator in its own process
+python examples/qmlmathplot/widget_minimal.py               # QtWidgets host
+python examples/qmlmathplot/process_calculator.py           # calculator in its own process
 ```
 
-The examples live in `examples/`: `minimal.py` is the smallest window;
-`explorer_qtquick.py` (plus `explorer_qtquick.qml`) is the pure Qt Quick demo;
-`process_calculator.py` runs the calculator in its own process and can prove the isolation
-with `--check-isolation`; `widget_minimal.py` embeds `MathPlotWidget` in a QtWidgets layout.
+Examples are split by package: `examples/qmlmathplot/` for this 2-D package and
+`examples/qmlmathplot3d/` for QMLMathPlot3D. In the 2-D folder, `minimal.py` is the
+smallest window; `explorer_qtquick.py` (plus `explorer_qtquick.qml`) is the pure Qt Quick
+demo; `process_calculator.py` runs the calculator in its own process and can prove the
+isolation with `--check-isolation`; `widget_minimal.py` embeds `MathPlotWidget` in a
+QtWidgets layout.
 
 ## Embedding into an app
 
@@ -535,8 +537,8 @@ three import QtWidgets lazily, so a pure-QML host never loads it.
 | Hand-off | `src/qmlmathplot/mpl.py` | `Plot.to_matplotlib()` / `savefig(backend="matplotlib")`: a sampled second renderer for vector output (samples `Program.numpy`; matplotlib is an optional extra) |
 | Bake | `src/qmlmathplot/qsb.py` | GLSL → `.qsb` (PySide6 ships `qsb.exe`), cached by source hash |
 | Widget | `src/qmlmathplot/widget.py` | `MathPlotWidget`: QQuickWidget bridge, drops straight into QtWidgets layouts |
-| Entry | `src/qmlmathplot/app.py` | command line / standalone window (the `qmlmathplot` script, `examples/minimal.py`) |
-| Examples | `examples/` | `minimal.py` (standalone window), `explorer_qtquick.py` (Qt Quick), `process_calculator.py` (the process split + `--check-isolation`), `widget_minimal.py` (QtWidgets) |
+| Entry | `src/qmlmathplot/app.py` | command line / standalone window (the `qmlmathplot` script, `examples/qmlmathplot/minimal.py`) |
+| Examples | `examples/qmlmathplot/` | `minimal.py` (standalone window), `explorer_qtquick.py` (Qt Quick), `process_calculator.py` (the process split + `--check-isolation`), `widget_minimal.py` (QtWidgets) |
 
 ## Algorithm (GeoGebra's interval path on the GPU)
 

@@ -54,7 +54,7 @@ full GeoGebra algebra kernel, 2D API compatibility, CPU renderer.
   The view owns no persistent camera state; pointer/wheel/key input calls `Camera3D` slots.
   `MathPlot3DWidget` hosts it in a QQuickWidget (create the QQuickWidget before the model
   so teardown cannot leave bindings pointing at a destroyed plot).
-- **Host:** `examples/explorer_qtquick.py` owns SymPy parsing/classification and adaptive
+- **Host:** `examples/qmlmathplot3d/explorer_qtquick.py` owns SymPy parsing/classification and adaptive
   rebuild policy; it injects a `Plot3D` into `Plot3DView` and updates `SceneObject` meshes.
   No axes/camera/style/geometry objects live on the host anymore.
 - **Public imports:** `qmlmathplot3d/__init__.py` is a lazy map (`import qmlmathplot3d`
@@ -218,8 +218,8 @@ Do **not** make matplotlib a core dependency or the reference renderer:
 
 Verified by `packages/qmlmathplot3d/tests/test_surface.py` (plane/min-depth, curved
 refinement, edge-count watertightness, pack bounds, invalid inputs),
-`examples/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels) and
-`examples/explorer_qtquick.py` (interactive controls, orbit/zoom, expression rebuild,
+`examples/qmlmathplot3d/adaptive_surface.py` (640x480 QtQuick3D render, ~63k non-bg pixels) and
+`examples/qmlmathplot3d/explorer_qtquick.py` (interactive controls, orbit/zoom, expression rebuild,
 1350x1080 probe with ~26k non-bg pixels). The first slice is pure Python and single-threaded;
 generate meshes on a worker and chunk before using large domains. Implicit marching cubes
 are implemented in `implicit.py` and exposed in the explorer's implicit mode.

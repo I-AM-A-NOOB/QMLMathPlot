@@ -1,7 +1,7 @@
 """MVP entry point: wraps the component into a minimal verifiable window.
 
 Reachable as the installed ``qmlmathplot`` console script, as ``python -m qmlmathplot``, and as
-``examples/minimal.py``:
+``examples/qmlmathplot/minimal.py``:
 
     python -m qmlmathplot --backend d3d11 "sin(1/x)"
     uv run qmlmathplot "tan(x)"

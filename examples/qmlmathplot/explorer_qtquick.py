@@ -1,8 +1,8 @@
 """Qt Quick explorer demo: a function input field plus neighbours that compete for events.
 
-    python examples/explorer_qtquick.py
+    python examples/qmlmathplot/explorer_qtquick.py
 
-The UI lives in ``examples/explorer_qtquick.qml`` (Qt Quick Controls). This launcher only
+The UI lives in ``examples/qmlmathplot/explorer_qtquick.qml`` (Qt Quick Controls). This launcher only
 registers the QML types and loads that file — the pure Qt Quick path an app takes, with no
 QtWidgets involved. Set ``QSG_RHI_BACKEND`` (e.g. ``opengl``) before running to pick the
 RHI backend; see ``qmlmathplot.app`` for the rationale.

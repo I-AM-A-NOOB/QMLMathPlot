@@ -1,6 +1,6 @@
 """Minimal QtWidgets host: ``MathPlotWidget`` with the synchronous SymPy source.
 
-    python examples/widget_minimal.py "tan(x)"
+    python examples/qmlmathplot/widget_minimal.py "tan(x)"
 """
 
 from __future__ import annotations

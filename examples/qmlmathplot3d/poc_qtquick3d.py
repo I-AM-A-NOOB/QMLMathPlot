@@ -1,8 +1,8 @@
 """QtQuick3D custom-geometry PoC for QMLMathPlot3D.
 
 Run:
-    uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64
-    uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 128 --gpu
+    uv run python examples/qmlmathplot3d/poc_qtquick3d.py --grid 64
+    uv run python examples/qmlmathplot3d/poc_qtquick3d.py --grid 128 --gpu
 
 The CPU path builds a z = sin(x)cos(y) mesh and uploads it through QQuick3DGeometry.
 The GPU path uploads a flat grid and lets a CustomMaterial vertex shader compute the

@@ -1,7 +1,7 @@
 """Render an adaptive CPU-tessellated z = sin(x)cos(y) surface with QtQuick3D.
 
 Run:
-    uv run python packages/qmlmathplot3d/examples/adaptive_surface.py --tolerance 0.05 --depth 6
+    uv run python examples/qmlmathplot3d/adaptive_surface.py --tolerance 0.05 --depth 6
 
 This exercises the CPU quadtree/2:1 balance and QQuick3DGeometry upload; it is not the
 GPU fixed-grid displacement path.

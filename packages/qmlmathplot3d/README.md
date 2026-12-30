@@ -13,7 +13,7 @@ generation; the geometry maths is pure Python and carries no Qt dependency.
 | View-model (QtQuick3D adapter) | `renderer.SceneRenderer`, `qtquick3d.SurfaceGeometry` | Converts model meshes to `QQuick3DGeometry`, builds axes/grid/ticks/labels, synchronises object changes |
 | View (QML) | `qml/Plot3DView.qml` | `View3D`, camera, lights, models, wireframe material, label layout, pointer/keyboard input |
 | QtWidgets bridge | `widget.MathPlot3DWidget` | Hosts `Plot3DView` in a `QQuickWidget` |
-| Host | `examples/explorer_qtquick.py` | SymPy parsing/classification and adaptive rebuild policy only |
+| Host | `examples/qmlmathplot3d/explorer_qtquick.py` | SymPy parsing/classification and adaptive rebuild policy only |
 
 `import qmlmathplot3d` is lazy and does not import Qt. Expression parsing is intentionally
 outside the library (same boundary as QMLMathPlot's `ProgramSource`).
@@ -86,7 +86,7 @@ QtWidgets layouts and exposes `.plot`.
 ## Explorer
 
 ```bash
-uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py
+uv run python examples/qmlmathplot3d/explorer_qtquick.py
 ```
 
 The explorer is a host demo: it parses text with SymPy, generates geometry, and injects a

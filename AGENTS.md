@@ -1495,7 +1495,7 @@ the full step budget in both directions plus both windows.
     `ProcessCalculator` runs `python -m qmlmathplot.calc` and is injected by the host —
     the library never starts or restarts a process. `tests/test_no_sympy_ui.py` proves the
     UI process stays sympy-free with a process calculator, and
-    `examples/process_calculator.py --check-isolation` demonstrates it.
+    `examples/qmlmathplot/process_calculator.py --check-isolation` demonstrates it.
 
     Consequences that were measured or bit during the port:
     - package import is lazy (`__init__` maps names to modules); `import qmlmathplot` loads

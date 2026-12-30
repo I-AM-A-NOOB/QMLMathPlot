@@ -104,7 +104,7 @@ describes.
 
 ## Worker process (host-owned)
 
-The library never starts a process. `examples/process_calculator.py` is a complete minimal
+The library never starts a process. `examples/qmlmathplot/process_calculator.py` is a complete minimal
 host; the shape is:
 
 ```python

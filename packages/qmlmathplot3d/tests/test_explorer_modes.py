@@ -11,7 +11,8 @@ pytest.importorskip("sympy")
 
 
 def _explorer_module():
-    path = Path(__file__).resolve().parents[1] / "examples" / "explorer_qtquick.py"
+    path = (Path(__file__).resolve().parents[3] / "examples" / "qmlmathplot3d"
+            / "explorer_qtquick.py")
     spec = importlib.util.spec_from_file_location("explorer_qtquick", path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None

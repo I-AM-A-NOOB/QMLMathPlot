@@ -17,7 +17,7 @@ class MathPlot3DWidget(QWidget):
 
     The model is reachable as :attr:`plot`; add meshes with ``widget.plot.add_mesh(...)``
     and drive the camera through ``widget.plot.camera``.  Expression parsing is a host
-    concern (see ``examples/explorer_qtquick.py``).
+    concern (see ``examples/qmlmathplot3d/explorer_qtquick.py``).
     """
 
     def __init__(self, plot: Plot3D | None = None, parent: QWidget | None = None) -> None:

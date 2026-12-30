@@ -14,7 +14,7 @@ QObjects, a QtQuick3D view-model, a QML view, and hosts that own parsing.
 | View-model | `renderer`, `qtquick3d` | QtCore/QtGui/QtQuick3D | QML files, SymPy |
 | View | `view`, `qml/Plot3DView.qml` | QML/QtQuick3D | geometry maths, SymPy |
 | Widget | `widget` | QtWidgets/QtQuickWidgets | expression parsing |
-| Host | `examples/explorer_qtquick.py` | SymPy + Qt | library internals |
+| Host | `examples/qmlmathplot3d/explorer_qtquick.py` | SymPy + Qt | library internals |
 
 `import qmlmathplot3d` resolves names lazily and does not import Qt. `SurfaceGeometry` is
 the only QtQuick3D object that packs meshes; `SceneRenderer` is the only object that turns
@@ -145,7 +145,7 @@ Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias 
 
 ## Host boundary and migration (0.1 → 0.2)
 
-- Expression parsing/classification stays in `examples/explorer_qtquick.py` (SymPy).
+- Expression parsing/classification stays in `examples/qmlmathplot3d/explorer_qtquick.py` (SymPy).
   `SurfaceExplorer` now owns only host policy and geometry generation:
   `SurfaceExplorer(plot: Plot3D | None = None, *, async_refine=False)`.
   It exposes `plot`, `sceneObject`, `camera`, expression/mode/interval controls, and

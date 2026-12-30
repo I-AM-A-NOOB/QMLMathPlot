@@ -132,7 +132,7 @@ plot = Plot(program_source=None)
 plot.add_program(program)
 ```
 
-`examples/process_calculator.py` 是完整最小示例（4 字节长度 + JSON 帧，
+`examples/qmlmathplot/process_calculator.py` 是完整最小示例（4 字节长度 + JSON 帧，
 `python -m qmlmathplot.calc`）。worker 只能把帧写到 stdout，诊断写 stderr。
 
 `Program.compile()` 使用显式空 `__builtins__`，程序不可达 `open`/`__import__`；
@@ -175,7 +175,7 @@ CPU 模式覆盖：
 实时截屏用 `grabFramebuffer()` 或 QML 的 `grabToImage()`。
 GPU 路径的首帧 pipeline 创建仍在渲染线程（QRhi 限制，约 0.3–1.2 s），qsb 已预烘焙。
 
-## 7. `examples/explorer_qtquick.py` 设计说明
+## 7. `examples/qmlmathplot/explorer_qtquick.py` 设计说明
 
 它是**纯 Qt Quick 的“共存”探针**：验证绘图组件与输入框、分隔条、overlay 等邻居的
 事件/焦点关系，而不只是画一条曲线。启动器只注册 QML 类型、注入一个
@@ -191,7 +191,7 @@ GPU 路径的首帧 pipeline 创建仍在渲染线程（QRhi 限制，约 0.3–
 
 三个设计点：模型归 App 所有（外部 `add_curve` 后组件不再添加隐藏曲线）；不用绑定读取
 第一条曲线的错误；绘图区不加入 Tab 焦点链（输入框不被抢焦点）。测试见
-`tests/test_qtquick_coexistence.py`，进程隔离示例见 `examples/process_calculator.py`。
+`tests/test_qtquick_coexistence.py`，进程隔离示例见 `examples/qmlmathplot/process_calculator.py`。
 
 ## 8. 0.6 → 0.7 迁移
 

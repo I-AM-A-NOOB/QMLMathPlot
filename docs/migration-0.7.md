@@ -65,7 +65,7 @@ plot.add_points(x, y)                    # synchronous, plain data
 ```
 
 See [Programs and calculators](programs.md) for the wire format and
-`examples/process_calculator.py` for a complete worker round trip.
+`examples/qmlmathplot/process_calculator.py` for a complete worker round trip.
 
 ## QML
 

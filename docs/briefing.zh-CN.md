@@ -27,7 +27,7 @@
 |---|---|
 | `src/qmlmathplot/` | 库源码（见下） |
 | `tests/` | pytest 套件；GUI 测试标记 `gui` |
-| `examples/` | 最小窗口、Quick explorer、进程 worker、QtWidgets 示例 |
+| `examples/qmlmathplot/`、`examples/qmlmathplot3d/` | 按包分组：2-D 最小窗口/Quick explorer/进程 worker/QtWidgets 示例，3-D explorer 与 PoC |
 | `docs/` | 用户文档 + 本简报 + 历史设计文档 |
 | `tools/ggb_oracle/` | 用真实 GeoGebra 生成 oracle fixture 的 Java 探针 |
 | `AGENTS.md` | 历史踩坑记录（编号条目，改渲染前先读） |
@@ -122,10 +122,10 @@
 
 ### 1.7 其它
 
-- `examples/explorer_qtquick.py` + `.qml`：Quick 共存探针（详见 §2）。
-- `examples/process_calculator.py`：宿主侧 worker 往返 + `--check-isolation`。
-- `examples/widget_minimal.py`：QtWidgets 最小用法。
-- `examples/minimal.py`：走 `qmlmathplot.app` 的 CLI 窗口。
+- `examples/qmlmathplot/explorer_qtquick.py` + `.qml`：Quick 共存探针（详见 §2）。
+- `examples/qmlmathplot/process_calculator.py`：宿主侧 worker 往返 + `--check-isolation`。
+- `examples/qmlmathplot/widget_minimal.py`：QtWidgets 最小用法。
+- `examples/qmlmathplot/minimal.py`：走 `qmlmathplot.app` 的 CLI 窗口。
 - `themes/*.mplstyle`：从 matplotlib 风格表复制/裁剪；`themes.py` 解析。
 
 ## 2. 接口与架构
@@ -348,4 +348,4 @@ uv run ruff check src tests examples       # F/E9/I
 | QML 家具/交互 | `qml/PlotFurniture.qml`、`PlotInput.qml`、`PlotOverlay.qml` |
 | 模型/属性/主题 | `plot.py`、`camera.py`、`curve.py`、`themes.py` |
 | 导出/交接 | `export.py`、`mpl.py` |
-| 计算器/worker | `calc/__init__.py`、`calc/__main__.py`、`examples/process_calculator.py` |
+| 计算器/worker | `calc/__init__.py`、`calc/__main__.py`、`examples/qmlmathplot/process_calculator.py` |
