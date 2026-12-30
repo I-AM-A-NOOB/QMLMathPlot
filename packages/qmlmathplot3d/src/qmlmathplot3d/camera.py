@@ -240,19 +240,29 @@ class Camera3D(QObject):
             self.orientationChanged.emit()
             self.viewChanged.emit()
 
+    def _screen_basis(self) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        """Screen right/up axes in the mathematical z-up coordinate system."""
+        yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)
+        right = (math.cos(yaw), math.sin(yaw), 0.0)
+        up = (
+            -math.sin(yaw) * math.sin(pitch),
+            math.cos(yaw) * math.sin(pitch),
+            math.cos(pitch),
+        )
+        return right, up
+
     def _pan_vector(self, dx: float, dy: float, content_follows: bool) -> QVector3D:
         wpp = self._get_world_per_pixel()
-        yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)
-        # Scene right/up converted to mathematical z-up coordinates.
-        rx, ry, rz = math.cos(yaw), math.sin(yaw), 0.0
-        ux = -math.sin(yaw) * math.sin(pitch)
-        uy = -math.cos(yaw) * math.sin(pitch)
-        uz = math.cos(pitch)
-        sign = -1.0 if content_follows else 1.0
+        right, up = self._screen_basis()
+        # A grab-pan moves the camera opposite to horizontal mouse travel, while a
+        # downward mouse delta (+dy) moves the camera along screen-up so the scene
+        # follows the cursor down.  Keyboard pan moves the view in the pressed direction.
+        dx_world = (-dx if content_follows else dx) * wpp
+        dy_world = dy * wpp
         return QVector3D(
-            sign * dx * wpp * rx + dy * wpp * ux,
-            sign * dx * wpp * ry + dy * wpp * uy,
-            sign * dx * wpp * rz + dy * wpp * uz,
+            dx_world * right[0] + dy_world * up[0],
+            dx_world * right[1] + dy_world * up[1],
+            dx_world * right[2] + dy_world * up[2],
         )
 
     def _apply_pan(self, delta: QVector3D) -> None:
@@ -290,14 +300,10 @@ class Camera3D(QObject):
         uy = (0.5 - float(anchor_v)) * 2.0
         half_h = base_distance * math.tan(math.radians(self._fov) * 0.5)
         aspect = max(1.0, self._width) / max(1.0, self._height)
-        yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)
-        rx, ry = math.cos(yaw), math.sin(yaw)
-        ux3 = -math.sin(yaw) * math.sin(pitch)
-        uy3 = -math.cos(yaw) * math.sin(pitch)
-        uz3 = math.cos(pitch)
-        ox = ux * half_h * aspect * rx + uy * half_h * ux3
-        oy = ux * half_h * aspect * ry + uy * half_h * uy3
-        oz = uy * half_h * uz3
+        right, up = self._screen_basis()
+        ox = ux * half_h * aspect * right[0] + uy * half_h * up[0]
+        oy = ux * half_h * aspect * right[1] + uy * half_h * up[1]
+        oz = ux * half_h * aspect * right[2] + uy * half_h * up[2]
         shift = 1.0 - actual
         self._goal_distance = next_distance
         self._goal_target = QVector3D(

@@ -68,7 +68,7 @@ def test_camera_pan_zoom_and_reset(app) -> None:
     yaw, pitch = math.radians(camera.yaw), math.radians(camera.pitch)
     right = (math.cos(yaw), math.sin(yaw), 0.0)
     up = (-math.sin(yaw) * math.sin(pitch),
-          -math.cos(yaw) * math.sin(pitch), math.cos(pitch))
+          math.cos(yaw) * math.sin(pitch), math.cos(pitch))
     anchor_u, anchor_v = 0.25, 0.30
     target = camera.target
     base_distance = camera.distance
@@ -94,6 +94,92 @@ def test_camera_pan_zoom_and_reset(app) -> None:
     assert after[1] == pytest.approx(before[1], abs=1e-4)
     camera.reset()
     assert camera.distance == pytest.approx(9.0)
+
+
+@pytest.mark.parametrize(
+    ("yaw", "pitch"),
+    [
+        (0.0, 85.0),   # top-down, y axis vertical on screen
+        (28.0, 24.0),  # home view
+        (90.0, 40.0),
+        (180.0, -30.0),
+        (-45.0, 60.0),
+    ],
+)
+def test_grab_pan_moves_the_scene_with_the_cursor_in_every_view(
+    app, yaw: float, pitch: float
+) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(yaw, pitch, 9.0, 0.0, 0.0, 0.0)
+    before = camera.curve_view().project((0.0, 0.0, 0.0))
+    assert before is not None
+    dx, dy = 37.0, -23.0
+    camera.pan_pixels(dx, dy)
+    after = camera.curve_view().project((0.0, 0.0, 0.0))
+    assert after is not None
+    assert after[0] - before[0] == pytest.approx(dx, abs=1e-6)
+    assert after[1] - before[1] == pytest.approx(dy, abs=1e-6)
+    assert camera.distance == pytest.approx(9.0)
+
+
+@pytest.mark.parametrize(
+    ("yaw", "pitch"),
+    [(0.0, 85.0), (90.0, 45.0), (28.0, 24.0)],
+)
+def test_zoom_keeps_the_anchor_point_fixed_in_every_view(
+    app, yaw: float, pitch: float
+) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(yaw, pitch, 9.0, 0.0, 0.0, 0.0)
+    anchor_u, anchor_v = 0.25, 0.30
+    yaw_r, pitch_r = math.radians(yaw), math.radians(pitch)
+    right = (math.cos(yaw_r), math.sin(yaw_r), 0.0)
+    up = (-math.sin(yaw_r) * math.sin(pitch_r),
+          math.cos(yaw_r) * math.sin(pitch_r), math.cos(pitch_r))
+    half_h = camera.distance * math.tan(math.radians(camera.fov) * 0.5)
+    aspect = 900.0 / 700.0
+    ux = (anchor_u - 0.5) * 2.0
+    uy = (0.5 - anchor_v) * 2.0
+    point = (
+        ux * half_h * aspect * right[0] + uy * half_h * up[0],
+        ux * half_h * aspect * right[1] + uy * half_h * up[1],
+        ux * half_h * aspect * right[2] + uy * half_h * up[2],
+    )
+    before = camera.curve_view().project(point)
+    assert before is not None
+    camera.zoom_by(0.5, anchor_u, anchor_v)
+    for _ in range(300):
+        camera._animate_step()
+        if not camera._zoom_timer.isActive():
+            break
+    after = camera.curve_view().project(point)
+    assert after is not None
+    assert after[0] == pytest.approx(before[0], abs=1e-4)
+    assert after[1] == pytest.approx(before[1], abs=1e-4)
+
+
+def test_keyboard_pan_moves_the_target_along_screen_right_and_up(app) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+    camera.pan_view(40.0, 0.0)
+    target = camera.target
+    assert (target.x(), target.y(), target.z()) == pytest.approx(
+        (40.0 * camera.world_per_pixel, 0.0, 0.0)
+    )
+    camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+    camera.pan_view(0.0, 40.0)
+    target = camera.target
+    wpp = camera.world_per_pixel
+    pitch = math.radians(85.0)
+    assert (target.x(), target.y(), target.z()) == pytest.approx(
+        (0.0, 40.0 * wpp * math.sin(pitch), 40.0 * wpp * math.cos(pitch))
+    )
 
 
 def test_plot3d_objects_theme_and_list_model(app) -> None:

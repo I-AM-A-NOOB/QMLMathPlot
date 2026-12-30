@@ -110,7 +110,7 @@ def _world_under_pixel(camera, px: float, py: float) -> tuple[float, float, floa
     yaw, pitch = math.radians(camera.yaw), math.radians(camera.pitch)
     right = (math.cos(yaw), math.sin(yaw), 0.0)
     up = (-math.sin(yaw) * math.sin(pitch),
-          -math.cos(yaw) * math.sin(pitch), math.cos(pitch))
+          math.cos(yaw) * math.sin(pitch), math.cos(pitch))
     target = camera.target
     half_h = camera.distance * math.tan(math.radians(camera.fov) * 0.5)
     aspect = width / height
@@ -197,6 +197,36 @@ def test_right_drag_pans_the_scene_without_orbiting(app: QApplication) -> None:
         assert origin_after[0] == pytest.approx(origin_before[0] + 40.0, abs=1.5)
         assert origin_after[1] == pytest.approx(origin_before[1], abs=1.5)
         assert (camera.yaw, camera.pitch) == pytest.approx(before_angle)
+    finally:
+        _close(widget, app)
+
+
+def test_right_drag_top_down_moves_y_axis_with_the_cursor(app: QApplication) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+        view_before = camera.curve_view()
+        origin_before = view_before.project((0.0, 0.0, 0.0))
+        y_before = view_before.project((0.0, 1.0, 0.0))
+        assert origin_before is not None and y_before is not None
+        assert y_before[0] == pytest.approx(origin_before[0], abs=1e-5)
+        y_screen_direction = y_before[1] - origin_before[1]
+        assert abs(y_screen_direction) > 10.0
+
+        _drag(quick, button=Qt.MouseButton.RightButton, delta=QPoint(0, 60))
+        view_after = camera.curve_view()
+        origin_after = view_after.project((0.0, 0.0, 0.0))
+        y_after = view_after.project((0.0, 1.0, 0.0))
+        assert origin_after is not None and y_after is not None
+        assert origin_after[0] == pytest.approx(origin_before[0], abs=1.5)
+        assert origin_after[1] == pytest.approx(origin_before[1] + 60.0, abs=1.5)
+        # The y axis keeps its orientation and travels in the same direction as the mouse.
+        assert y_after[0] == pytest.approx(origin_after[0], abs=1.5)
+        assert (y_after[1] - origin_after[1]) * y_screen_direction > 0.0
+        assert y_after[1] - origin_after[1] == pytest.approx(
+            y_screen_direction, abs=1.5
+        )
     finally:
         _close(widget, app)
 
