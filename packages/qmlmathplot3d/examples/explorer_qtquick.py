@@ -20,7 +20,9 @@ from qmlmathplot3d import (
     CURVE_TUBE_SIDES,
     AdaptiveSurfaceBuilder,
     CurveView3D,
+    ParametricSurfaceBuilder,
     SurfaceMesh,
+    adaptive_parametric_surface,
     adaptive_surface,
     axes_labels,
     axes_meshes,
@@ -44,6 +46,7 @@ from qmlmathplot3d import (
     paraboloid_mesh,
     planes_mesh,
     plot_curve3d,
+    regular_parametric_surface,
     regular_surface,
     sphere_mesh,
     symmetric_eigen_3x3,
@@ -159,6 +162,7 @@ class SurfaceExplorer(QObject):
     labelsChanged = Signal()
     cameraDistanceChanged = Signal()
     curveRangeChanged = Signal()
+    parametricRangeChanged = Signal()
     themeChanged = Signal()
     styleChanged = Signal()
     wireframeChanged = Signal()
@@ -203,6 +207,10 @@ class SurfaceExplorer(QObject):
         # carries one); None means the bounded auto window below.
         self._curve_t_min: float | None = None
         self._curve_t_max: float | None = None
+        self._param_u_min: float | None = None
+        self._param_u_max: float | None = None
+        self._param_v_min: float | None = None
+        self._param_v_max: float | None = None
         self._vertices = 0
         self._triangles = 0
         self._build_ms = 0.0
@@ -213,7 +221,7 @@ class SurfaceExplorer(QObject):
         self._quadric: tuple | None = None
         self._async_refine = bool(async_refine)
         self._last_live_mesh = 0.0
-        self._builder: AdaptiveSurfaceBuilder | None = None
+        self._builder: AdaptiveSurfaceBuilder | ParametricSurfaceBuilder | None = None
         self._refine_compute_ms = 0.0
         self._refine_timer = QTimer(self)
         self._refine_timer.setInterval(1)
@@ -236,6 +244,26 @@ class SurfaceExplorer(QObject):
     def curveTMax(self) -> float | None:
         """Explicit curve parameter maximum, or null for the bounded auto window."""
         return self._curve_t_max
+
+    @Property("QVariant", notify=parametricRangeChanged)
+    def paramUMin(self) -> float | None:
+        """Explicit parametric-surface u minimum, or null for the default ``-π``."""
+        return self._param_u_min
+
+    @Property("QVariant", notify=parametricRangeChanged)
+    def paramUMax(self) -> float | None:
+        """Explicit parametric-surface u maximum, or null for the default ``π``."""
+        return self._param_u_max
+
+    @Property("QVariant", notify=parametricRangeChanged)
+    def paramVMin(self) -> float | None:
+        """Explicit parametric-surface v minimum, or null for the default ``-π``."""
+        return self._param_v_min
+
+    @Property("QVariant", notify=parametricRangeChanged)
+    def paramVMax(self) -> float | None:
+        """Explicit parametric-surface v maximum, or null for the default ``π``."""
+        return self._param_v_max
 
     @staticmethod
     def _parse_curve_bound_text(text: str) -> float | None:
@@ -277,6 +305,55 @@ class SurfaceExplorer(QObject):
         if self._mode == "curve":
             self.rebuild()
 
+    @staticmethod
+    def _parse_param_bound_text(text: str, label: str) -> float | None:
+        value = text.strip()
+        if not value or value.lower() == "auto":
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"{label} bounds must be finite")
+        return number
+
+    @staticmethod
+    def _validate_param_bounds(lo: float | None, hi: float | None,
+                               label: str) -> tuple[float | None, float | None]:
+        if lo is None and hi is None:
+            return None, None
+        if lo is None or hi is None:
+            raise ValueError(f"enter both {label} min and {label} max, or leave both blank")
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            raise ValueError(f"{label} bounds must be finite")
+        if lo >= hi:
+            raise ValueError(f"{label} min must be less than {label} max")
+        return float(lo), float(hi)
+
+    def set_parametric_range(self, u_min: float | None, u_max: float | None,
+                             v_min: float | None, v_max: float | None) -> None:
+        """Set the parametric surface parameter rectangle; ``None`` pairs mean default ``±π``."""
+        u_lo, u_hi = self._validate_param_bounds(u_min, u_max, "u")
+        v_lo, v_hi = self._validate_param_bounds(v_min, v_max, "v")
+        state = (u_lo, u_hi, v_lo, v_hi)
+        if state == (self._param_u_min, self._param_u_max,
+                     self._param_v_min, self._param_v_max):
+            return
+        self._param_u_min, self._param_u_max = u_lo, u_hi
+        self._param_v_min, self._param_v_max = v_lo, v_hi
+        self.parametricRangeChanged.emit()
+        if self._mode == "parametric":
+            self.rebuild()
+
+    def _parametric_ranges(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        u_range = (
+            -math.pi if self._param_u_min is None else self._param_u_min,
+            math.pi if self._param_u_max is None else self._param_u_max,
+        )
+        v_range = (
+            -math.pi if self._param_v_min is None else self._param_v_min,
+            math.pi if self._param_v_max is None else self._param_v_max,
+        )
+        return u_range, v_range
+
     @Slot(str, str, str)
     def drawInput(self, expression: str, t_min: str, t_max: str) -> None:
         """QML Draw/Enter entry point: validate the range and expression atomically."""
@@ -300,6 +377,35 @@ class SurfaceExplorer(QObject):
             self.expressionChanged.emit()
         if bounds_changed:
             self.curveRangeChanged.emit()
+        self.rebuild()
+
+    @Slot(str, str, str, str, str)
+    def drawParametricInput(self, expression: str, u_min: str, u_max: str,
+                            v_min: str, v_max: str) -> None:
+        """QML Draw/Enter entry point for parametric surfaces (atomic validation)."""
+        try:
+            u_lo = self._parse_param_bound_text(u_min, "u")
+            u_hi = self._parse_param_bound_text(u_max, "u")
+            u_lo, u_hi = self._validate_param_bounds(u_lo, u_hi, "u")
+            v_lo = self._parse_param_bound_text(v_min, "v")
+            v_hi = self._parse_param_bound_text(v_max, "v")
+            v_lo, v_hi = self._validate_param_bounds(v_lo, v_hi, "v")
+        except Exception as exc:
+            self._error = str(exc)
+            self.errorChanged.emit()
+            return
+        range_changed = (u_lo, u_hi, v_lo, v_hi) != (
+            self._param_u_min, self._param_u_max,
+            self._param_v_min, self._param_v_max,
+        )
+        if range_changed:
+            self._param_u_min, self._param_u_max = u_lo, u_hi
+            self._param_v_min, self._param_v_max = v_lo, v_hi
+            self.parametricRangeChanged.emit()
+        text = expression.strip()
+        if text != self._expression:
+            self._expression = text
+            self.expressionChanged.emit()
         self.rebuild()
 
     @Property(int, notify=resolutionChanged)
@@ -375,7 +481,7 @@ class SurfaceExplorer(QObject):
         self._wireframe_visible = visible
         self.wireframeChanged.emit()
         if self._wire_geometry is not None and self._mesh is not None:
-            if visible and self._mode in ("surface", "implicit"):
+            if visible and self._mode in ("surface", "parametric", "implicit"):
                 self._rebuild()
             else:
                 self._wire_mesh = None
@@ -550,7 +656,7 @@ class SurfaceExplorer(QObject):
         # A live preview from the previous interactive tick must also be refined even
         # though the final interactive tick already stored the settled scale.
         if scale_changed or self._needs_refine:
-            if self._async_refine and self._mode == "surface":
+            if self._async_refine and self._mode in ("surface", "parametric"):
                 self._needs_refine = False
                 self._start_refinement()
             else:
@@ -560,13 +666,16 @@ class SurfaceExplorer(QObject):
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
-        if mode not in ("surface", "implicit", "curve", "circle", "ellipse", "hyperbola", "parabola"):
+        if mode not in ("surface", "implicit", "parametric", "curve",
+                        "circle", "ellipse", "hyperbola", "parabola"):
             return
         if mode == self._mode:
             return
         self._mode = mode
         if mode == "implicit":
             self._expression = "x*x + y*y + z*z - 1"
+        elif mode == "parametric":
+            self._expression = "(2 + cos(v)) * cos(u), (2 + cos(v)) * sin(u), sin(v)"
         elif mode == "curve":
             self._expression = "cos(t), sin(t), t / 3"
         elif mode == "circle":
@@ -600,6 +709,8 @@ class SurfaceExplorer(QObject):
         if key != self._callable_key or self._callable is None:
             if self._mode == "curve":
                 fn = _make_curve3d(self._expression)
+            elif self._mode == "parametric":
+                fn = _make_parametric_surface(self._expression)
             elif self._mode in ("circle", "ellipse", "hyperbola", "parabola"):
                 fn = None
             else:
@@ -628,15 +739,28 @@ class SurfaceExplorer(QObject):
         self._wire_step = axis_step
         ex, ey, _ez = extents
         tx, ty, _tz = self._target
-        self._builder = AdaptiveSurfaceBuilder(
-            fn,
-            x_range=(tx - ex, tx + ex),
-            y_range=(ty - ey, ty + ey),
-            pixel_tolerance=self._tolerance,
-            max_depth=self._max_depth,
-            min_depth=1,
-            view=self._camera_view(),
-        )
+        if self._mode == "parametric":
+            u_range, v_range = self._parametric_ranges()
+            builder = ParametricSurfaceBuilder(
+                fn,
+                u_range=u_range,
+                v_range=v_range,
+                pixel_tolerance=self._tolerance,
+                max_depth=self._max_depth,
+                min_depth=2,
+                view=self._camera_view(),
+            )
+        else:
+            builder = AdaptiveSurfaceBuilder(
+                fn,
+                x_range=(tx - ex, tx + ex),
+                y_range=(ty - ey, ty + ey),
+                pixel_tolerance=self._tolerance,
+                max_depth=self._max_depth,
+                min_depth=1,
+                view=self._camera_view(),
+            )
+        self._builder = builder
         self._refine_compute_ms = 0.0
         started = time.perf_counter()
         self._builder.step(time_budget_ms=4.0)
@@ -667,7 +791,7 @@ class SurfaceExplorer(QObject):
             (tx + ex, ty + ey, tz + ez),
         )
         self._mesh = mesh
-        self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
+        self._geometry.set_two_sided(self._mode in ("surface", "parametric", "implicit"))
         self._geometry.set_mesh(mesh)
         self._refresh_wireframe()
         self._update_axes(mesh)
@@ -718,6 +842,8 @@ class SurfaceExplorer(QObject):
                 if parabola_p <= 0.0:
                     raise ValueError("p must be positive")
                 fn = None
+            elif self._mode == "parametric":
+                fn = self._callable_for_current()
             else:
                 fn = self._callable_for_current()
         except Exception as exc:  # show the parser error in the UI
@@ -733,7 +859,23 @@ class SurfaceExplorer(QObject):
         tx, ty, tz = self._target
         bounds_min = (tx - ex, ty - ey, tz - ez)
         bounds_max = (tx + ex, ty + ey, tz + ez)
-        if self._mode == "implicit":
+        if self._mode == "parametric":
+            view = self._camera_view()
+            u_range, v_range = self._parametric_ranges()
+            if live:
+                mesh = regular_parametric_surface(
+                    fn, u_range=u_range, v_range=v_range, resolution=24,
+                )
+            else:
+                mesh = adaptive_parametric_surface(
+                    fn, u_range=u_range, v_range=v_range,
+                    pixel_tolerance=self._tolerance,
+                    max_depth=min(self._max_depth, 7),
+                    min_depth=2,
+                    view=view,
+                )
+            mesh = clip_mesh(mesh, bounds_min, bounds_max)
+        elif self._mode == "implicit":
             if self._quadric_key != self._expression:
                 self._quadric = _quadric_from_expression(self._expression)
                 self._quadric_key = self._expression
@@ -882,7 +1024,7 @@ class SurfaceExplorer(QObject):
             mesh = clip_mesh(mesh, bounds_min, bounds_max)
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
-        self._geometry.set_two_sided(self._mode in ("surface", "implicit"))
+        self._geometry.set_two_sided(self._mode in ("surface", "parametric", "implicit"))
         self._geometry.set_mesh(mesh)
         self._refresh_wireframe()
         self._update_axes(mesh)
@@ -923,6 +1065,8 @@ class SurfaceExplorer(QObject):
                     x_lines=_uniform_parameter_lines(x0, x1, step),
                     y_lines=_uniform_parameter_lines(y0, y1, step),
                 )
+            elif self._mode == "parametric":
+                wire_mesh = wireframe_mesh(self._mesh)
         self._wire_mesh = wire_mesh
         self._wire_geometry.set_mesh(
             wire_mesh if wire_mesh is not None
@@ -989,6 +1133,29 @@ class SurfaceExplorer(QObject):
             )
             self.rangeChanged.emit()
             self.labelsChanged.emit()
+
+
+def _make_parametric_surface(text: str):
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr
+
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) != 3:
+        raise ValueError("expected x(u,v), y(u,v), z(u,v)")
+    u, v = sp.symbols("u v")
+    expressions = [parse_expr(part, local_dict={"u": u, "v": v}) for part in parts]
+    function = sp.lambdify((u, v), tuple(expressions), modules="math")
+
+    def evaluate(su: float, sv: float) -> tuple[float, float, float]:
+        values = function(su, sv)
+        if not isinstance(values, tuple) or len(values) != 3:
+            raise ValueError("expected x(u,v), y(u,v), z(u,v)")
+        for value in values:
+            if isinstance(value, complex):
+                raise ValueError("result is not real")
+        return (float(values[0]), float(values[1]), float(values[2]))
+
+    return evaluate
 
 
 def _make_curve3d(text: str):

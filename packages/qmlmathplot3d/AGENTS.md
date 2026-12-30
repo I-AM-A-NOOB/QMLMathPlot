@@ -516,6 +516,25 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - Longitude follows GGB's ``calcSphereLongitudesNeeded`` screen-size rule; live zoom uses
   a lower fixed longitude and full analytic resolution is rebuilt when the gesture stops.
 
+## Parametric surfaces
+
+`qmlmathplot3d.parametric` implements adaptive CPU tessellation for
+`(u, v) -> (x, y, z)` surfaces over an explicit parameter rectangle, mirroring GGB's
+`Surface(u, v, ...)` interval contract:
+
+- `ParametricSurfaceBuilder` uses the same dyadic quadtree/centre-fan helpers as the
+  explicit surface path, with screen-space error against the current triangle fan;
+  `adaptive_parametric_surface` runs it to completion and `regular_parametric_surface`
+  provides the cheap fixed-grid live preview.
+- Normals are finite-difference `∂r/∂u × ∂r/∂v` with a one-sided fallback for singular
+  parameterisations (sphere poles); invalid parameter points are skipped as holes.
+- The explorer's `parametric` mode parses `x(u,v), y(u,v), z(u,v)` in the host and lets
+  the user set optional `u`/`v` intervals (blank means the default `±π`), using the same
+  atomic Draw validation pattern as curves. Live zoom uses the regular preview, settled
+  rebuilds use the asynchronous 4 ms-budget builder, and wireframe uses the adaptive mesh
+  boundary indices (`wireframe_mesh`). `regular_parametric_surface` and the adaptive
+  builder are exported from `qmlmathplot3d`.
+
 ## Analytic conics
 
 - Circles, ellipses, hyperbolas and parabolas use GGB's analytic conic parameterisation

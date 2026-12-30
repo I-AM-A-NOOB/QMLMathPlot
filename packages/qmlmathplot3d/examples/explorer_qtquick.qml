@@ -30,6 +30,12 @@ ApplicationWindow {
         "x*x + y*y - z*z",
         "x*x + x*y + y*y + z*z - 1"
     ]
+    readonly property var parametricSamples: [
+        "(2 + cos(v)) * cos(u), (2 + cos(v)) * sin(u), sin(v)",
+        "cos(u) * cos(v), sin(u) * cos(v), sin(v)",
+        "cos(u), sin(u), v",
+        "u * cos(v), u * sin(v), u"
+    ]
     readonly property var curveSamples: [
         "cos(t), sin(t), t / 3",
         "cos(t), sin(t), 0.3*t",
@@ -42,6 +48,7 @@ ApplicationWindow {
     readonly property var parabolaSamples: ["1", "2", "0.5"]
     readonly property var activeSamples:
         explorer.mode === "implicit" ? implicitSamples
+        : explorer.mode === "parametric" ? parametricSamples
         : explorer.mode === "curve" ? curveSamples
         : explorer.mode === "circle" ? circleSamples
         : explorer.mode === "ellipse" ? ellipseSamples
@@ -160,8 +167,15 @@ ApplicationWindow {
 
     function draw() {
         // GGB Curve() always carries an explicit parameter interval; the two fields are
-        // optional in this demo (undefined = bounded auto range).
-        explorer.drawInput(expressionField.text, tMinField.text, tMaxField.text);
+        // optional in this demo (undefined = bounded auto range).  Parametric surfaces
+        // likewise carry explicit u/v intervals (blank = default ±π).
+        if (explorer.mode === "curve")
+            explorer.drawInput(expressionField.text, tMinField.text, tMaxField.text);
+        else if (explorer.mode === "parametric")
+            explorer.drawParametricInput(expressionField.text, uMinField.text, uMaxField.text,
+                                         vMinField.text, vMaxField.text);
+        else
+            explorer.setExpression(expressionField.text);
         window.updateStatus();
     }
 
@@ -284,6 +298,7 @@ ApplicationWindow {
                 model: [
                     { text: "z = f(x,y)", value: "surface" },
                     { text: "F(x,y,z) = 0", value: "implicit" },
+                    { text: "surface (u,v -> x,y,z)", value: "parametric" },
                     { text: "curve (t -> x,y,z)", value: "curve" },
                     { text: "circle (analytic)", value: "circle" },
                     { text: "ellipse (analytic)", value: "ellipse" },
@@ -299,6 +314,7 @@ ApplicationWindow {
                 }
             }
             Label { text: explorer.mode === "implicit" ? "F ="
+                    : explorer.mode === "parametric" ? "x,y,z ="
                     : explorer.mode === "circle" ? "r ="
                     : explorer.mode === "ellipse" ? "a, b ="
                     : explorer.mode === "hyperbola" ? "a, b ="
@@ -310,6 +326,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 placeholderText: explorer.mode === "implicit"
                     ? "x,y,z expression: x*x + y*y + z*z - 1 …"
+                    : explorer.mode === "parametric"
+                    ? "x(u,v), y(u,v), z(u,v): (2 + cos(v))*cos(u), …"
                     : explorer.mode === "curve"
                     ? "x(t), y(t), z(t): cos(t), sin(t), t / 3 …"
                     : explorer.mode === "circle"
@@ -342,6 +360,44 @@ ApplicationWindow {
                 text: window.boundText(explorer.curveTMax)
                 onAccepted: window.draw()
             }
+            Label { text: "u ∈"; visible: explorer.mode === "parametric" }
+            TextField {
+                id: uMinField
+                objectName: "paramUMinField"
+                visible: explorer.mode === "parametric"
+                Layout.preferredWidth: 56
+                placeholderText: "-π"
+                text: window.boundText(explorer.paramUMin)
+                onAccepted: window.draw()
+            }
+            TextField {
+                id: uMaxField
+                objectName: "paramUMaxField"
+                visible: explorer.mode === "parametric"
+                Layout.preferredWidth: 56
+                placeholderText: "π"
+                text: window.boundText(explorer.paramUMax)
+                onAccepted: window.draw()
+            }
+            Label { text: "v ∈"; visible: explorer.mode === "parametric" }
+            TextField {
+                id: vMinField
+                objectName: "paramVMinField"
+                visible: explorer.mode === "parametric"
+                Layout.preferredWidth: 56
+                placeholderText: "-π"
+                text: window.boundText(explorer.paramVMin)
+                onAccepted: window.draw()
+            }
+            TextField {
+                id: vMaxField
+                objectName: "paramVMaxField"
+                visible: explorer.mode === "parametric"
+                Layout.preferredWidth: 56
+                placeholderText: "π"
+                text: window.boundText(explorer.paramVMax)
+                onAccepted: window.draw()
+            }
             Button { text: "Draw"; onClicked: window.draw() }
             ComboBox {
                 id: sampleBox
@@ -351,11 +407,11 @@ ApplicationWindow {
                     window.draw();
                 }
             }
-            Label { text: "max px err"; visible: explorer.mode === "surface" }
+            Label { text: "max px err"; visible: explorer.mode === "surface" || explorer.mode === "parametric" }
             Slider {
                 id: toleranceSlider
                 objectName: "toleranceSlider"
-                visible: explorer.mode === "surface"
+                visible: explorer.mode === "surface" || explorer.mode === "parametric"
                 Layout.preferredWidth: 120
                 from: 0.5; to: 5.0; stepSize: 0.1; value: explorer.tolerance
                 onMoved: {
@@ -364,11 +420,11 @@ ApplicationWindow {
                     window.updateStatus();
                 }
             }
-            Label { text: "max depth"; visible: explorer.mode === "surface" }
+            Label { text: "max depth"; visible: explorer.mode === "surface" || explorer.mode === "parametric" }
             SpinBox {
                 id: depthSpin
                 objectName: "depthSpin"
-                visible: explorer.mode === "surface"
+                visible: explorer.mode === "surface" || explorer.mode === "parametric"
                 from: 1; to: 9; value: explorer.maxDepth
                 onValueModified: {
                     explorer.maxDepth = value;
@@ -392,6 +448,7 @@ ApplicationWindow {
                 id: wireframeCheck
                 objectName: "wireframeCheck"
                 visible: explorer.mode === "implicit" || explorer.mode === "surface"
+                        || explorer.mode === "parametric"
                 text: "wireframe"
                 checked: explorer.wireframeVisible
                 onToggled: explorer.wireframeVisible = checked

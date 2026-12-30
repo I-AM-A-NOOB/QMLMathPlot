@@ -32,6 +32,11 @@ from .curves import (
 )
 from .implicit import implicit_resolution, implicit_surface
 from .meshclip import clip_mesh
+from .parametric import (
+    ParametricSurfaceBuilder,
+    adaptive_parametric_surface,
+    regular_parametric_surface,
+)
 from .quadrics import (
     calc_sphere_longitudes,
     cone_mesh,
@@ -58,6 +63,7 @@ from .surface import (
 
 __all__ = ["__version__", "themes", "CurveView3D", "SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
            "clip_mesh",
+    "ParametricSurfaceBuilder", "adaptive_parametric_surface", "regular_parametric_surface",
     "regular_surface", "wireframe_mesh", "uniform_wireframe_mesh",
     "implicit_wireframe_mesh",
     "implicit_resolution", "implicit_surface",

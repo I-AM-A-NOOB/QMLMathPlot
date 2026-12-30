@@ -339,6 +339,95 @@ def test_degenerate_quadrics_render_analytic_planes() -> None:
             assert max(abs(p[0] * p[1]) for p in mesh.positions) < 1e-9
 
 
+def test_parametric_mode_builds_surface_and_uses_explicit_u_v_ranges() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("parametric")
+    assert explorer.mode == "parametric"
+    assert "cos(u)" in explorer.expression and "cos(v)" in explorer.expression
+    assert explorer.error == ""
+    mesh = geometry.mesh
+    assert mesh is not None and mesh.triangle_count > 0
+    assert mesh.bounds_min[0] == pytest.approx(-3.0, abs=1e-5)
+    assert mesh.bounds_max[0] == pytest.approx(3.0, abs=1e-5)
+    assert mesh.bounds_min[2] == pytest.approx(-1.0, abs=1e-5)
+    assert mesh.bounds_max[2] == pytest.approx(1.0, abs=1e-5)
+    assert explorer.paramUMin is None and explorer.paramVMax is None
+
+    explorer.set_parametric_range(-math.pi / 2, math.pi / 2,
+                                  -math.pi / 2, math.pi / 2)
+    assert explorer.paramUMin == pytest.approx(-math.pi / 2)
+    assert explorer.paramVMax == pytest.approx(math.pi / 2)
+    half = geometry.mesh
+    assert half is not None
+    assert half.bounds_min[0] >= -1e-6
+    assert half.bounds_min[2] == pytest.approx(-1.0, abs=1e-5)
+
+    explorer.drawParametricInput("cos(u), sin(u), v", "0", "3.14", "0", "1")
+    assert explorer.error == ""
+    assert explorer.expression == "cos(u), sin(u), v"
+    panel = geometry.mesh
+    assert panel is not None
+    assert panel.bounds_min[2] == pytest.approx(0.0, abs=1e-6)
+    assert panel.bounds_max[2] == pytest.approx(1.0, abs=1e-6)
+    assert panel.bounds_min[1] >= -1e-6
+
+    previous = geometry.mesh
+    explorer.drawParametricInput("cos(u), sin(u), v", "0", "", "0", "1")
+    assert "both u" in explorer.error
+    assert geometry.mesh is previous
+    assert explorer.paramUMin == pytest.approx(0.0)
+    assert explorer.paramUMax == pytest.approx(3.14)
+
+    explorer.set_parametric_range(None, None, None, None)
+    assert explorer.paramUMin is None and explorer.paramUMax is None
+    assert explorer.paramVMin is None and explorer.paramVMax is None
+
+
+def test_parametric_async_refinement_finishes_with_a_mesh() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, async_refine=True)
+    explorer.setMode("parametric")
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    assert geometry.mesh is not None
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert explorer._builder is not None
+    guard = 0
+    while explorer._builder is not None:
+        explorer._refine_step()
+        guard += 1
+        assert guard < 500
+    mesh = geometry.mesh
+    assert mesh is not None and mesh.triangle_count > 0
+    assert explorer.buildMs > 0.0
+
+
+def test_parametric_mode_wireframe_and_zoom_policy() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    wire = _Geometry()
+    explorer = module.SurfaceExplorer(geometry, wire_geometry=wire)
+    explorer.setMode("parametric")
+    explorer.wireframeVisible = True
+    assert wire.mesh is not None and wire.mesh.line_count > 0
+    initial = geometry.mesh
+    assert initial is not None and initial.triangle_count > 0
+
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    zoomed = geometry.mesh
+    assert zoomed is not initial and zoomed is not None
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    settled = geometry.mesh
+    assert settled is not zoomed
+
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    assert geometry.mesh is settled
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is settled
+
+
 def test_ellipse_mode_rebuilds_on_zoom_and_keeps_on_rotation() -> None:
     module = _explorer_module()
     geometry = _Geometry()
