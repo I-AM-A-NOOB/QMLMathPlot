@@ -1,6 +1,6 @@
 // Qt Quick 3D explorer: a small interactive surface workbench.
 // Toolbar: expression, presets, tolerance/depth, reset view.
-// View: drag to orbit, wheel to zoom. The 3D scene uses the adaptive CPU mesh uploaded
+// View: drag to orbit, wheel to zoom at the cursor. The 3D scene uses the adaptive CPU mesh uploaded
 // through QQuick3DGeometry; the log pane and controls exercise a real Qt Quick layout.
 import QtQuick
 import QtQuick.Controls
@@ -56,17 +56,46 @@ ApplicationWindow {
     property real targetX: 0.0
     property real targetY: 0.0
     property real targetZ: 0.0
+    // Goals eased by zoomTimer; wheel zoom moves the target as well as the distance so the
+    // point under the cursor stays fixed (matching QMLMathPlot 2D wheel zoom).
+    property real targetGoalX: 0.0
+    property real targetGoalY: 0.0
+    property real targetGoalZ: 0.0
 
     // Wheel zoom is unbounded apart from a numeric guard against 0/overflow.  Deep
     // zooms intentionally become undersampled rather than blocking the camera.
-    function zoomBy(factor) {
-        var next = targetDistance * factor;
+    function zoomBy(factor, anchorU, anchorV) {
+        var baseDistance = targetDistance;
+        var next = baseDistance * factor;
         if (!isFinite(next) || next <= 0)
             return;
-        targetDistance = Math.max(1e-6, Math.min(1e6, next));
+        next = Math.max(1e-6, Math.min(1e6, next));
+        var actualFactor = next / baseDistance;
+        if (anchorU !== undefined && anchorV !== undefined) {
+            // Keep the world point under the cursor on the same screen ray.  At the
+            // target depth the cursor's world offset from the target scales with
+            // distance, so moving the target by (1 - factor) * offset compensates.
+            var halfH = baseDistance * Math.tan(22.5 * Math.PI / 180);
+            var aspect = Math.max(1, view3d.width) / Math.max(1, view3d.height);
+            var ux = (anchorU - 0.5) * 2.0;
+            var uy = (0.5 - anchorV) * 2.0;
+            var r = cameraRight();
+            var u = cameraUp();
+            var ox = ux * halfH * aspect * r[0] + uy * halfH * u[0];
+            var oy = ux * halfH * aspect * r[1] + uy * halfH * u[1];
+            var oz = ux * halfH * aspect * r[2] + uy * halfH * u[2];
+            var shift = 1.0 - actualFactor;
+            targetGoalX += shift * ox;
+            targetGoalY += shift * oy;
+            targetGoalZ += shift * oz;
+        }
+        targetDistance = next;
     }
     function stopZoom() {
         targetDistance = window.distance;
+        targetGoalX = window.targetX;
+        targetGoalY = window.targetY;
+        targetGoalZ = window.targetZ;
     }
 
     function cameraX() { return distance * Math.cos(pitch * Math.PI / 180) * Math.sin(yaw * Math.PI / 180); }
@@ -89,9 +118,11 @@ ApplicationWindow {
         var wpp = worldPerPixel();
         var r = cameraRight();
         var u = cameraUp();
-        targetX += -dx * wpp * r[0] + dy * wpp * u[0];
-        targetY += -dx * wpp * r[1] + dy * wpp * u[1];
-        targetZ += -dx * wpp * r[2] + dy * wpp * u[2];
+        var mx = -dx * wpp * r[0] + dy * wpp * u[0];
+        var my = -dx * wpp * r[1] + dy * wpp * u[1];
+        var mz = -dx * wpp * r[2] + dy * wpp * u[2];
+        targetX += mx; targetY += my; targetZ += mz;
+        targetGoalX += mx; targetGoalY += my; targetGoalZ += mz;
         cameraMoved();
     }
     // Arrow keys move the view (camera target) in the pressed screen direction.
@@ -99,14 +130,17 @@ ApplicationWindow {
         var wpp = worldPerPixel();
         var r = cameraRight();
         var u = cameraUp();
-        targetX += dx * wpp * r[0] + dy * wpp * u[0];
-        targetY += dx * wpp * r[1] + dy * wpp * u[1];
-        targetZ += dx * wpp * r[2] + dy * wpp * u[2];
+        var mx = dx * wpp * r[0] + dy * wpp * u[0];
+        var my = dx * wpp * r[1] + dy * wpp * u[1];
+        var mz = dx * wpp * r[2] + dy * wpp * u[2];
+        targetX += mx; targetY += my; targetZ += mz;
+        targetGoalX += mx; targetGoalY += my; targetGoalZ += mz;
         cameraMoved();
     }
     function resetView() {
         window.stopZoom();
         window.targetX = 0; window.targetY = 0; window.targetZ = 0;
+        window.targetGoalX = 0; window.targetGoalY = 0; window.targetGoalZ = 0;
         window.yaw = 28; window.pitch = 24;
         window.distance = explorer.cameraDistance;
         window.targetDistance = window.distance;
@@ -155,6 +189,9 @@ ApplicationWindow {
         function onCameraDistanceChanged() {
             window.distance = explorer.cameraDistance;
             window.targetDistance = window.distance;
+            window.targetGoalX = window.targetX;
+            window.targetGoalY = window.targetY;
+            window.targetGoalZ = window.targetZ;
         }
     }
 
@@ -200,12 +237,27 @@ ApplicationWindow {
         interval: 16
         repeat: true
         running: Math.abs(window.targetDistance - window.distance) > 0.0005
+                 || Math.abs(window.targetGoalX - window.targetX) > 1e-6
+                 || Math.abs(window.targetGoalY - window.targetY) > 1e-6
+                 || Math.abs(window.targetGoalZ - window.targetZ) > 1e-6
         onTriggered: {
-            const delta = window.targetDistance - window.distance;
-            if (Math.abs(delta) < 0.002)
+            const dDist = window.targetDistance - window.distance;
+            if (Math.abs(dDist) < 0.002)
                 window.distance = window.targetDistance;
             else
-                window.distance += delta * 0.28;
+                window.distance += dDist * 0.28;
+            const dx = window.targetGoalX - window.targetX;
+            const dy = window.targetGoalY - window.targetY;
+            const dz = window.targetGoalZ - window.targetZ;
+            if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-5) {
+                window.targetX = window.targetGoalX;
+                window.targetY = window.targetGoalY;
+                window.targetZ = window.targetGoalZ;
+            } else {
+                window.targetX += dx * 0.28;
+                window.targetY += dy * 0.28;
+                window.targetZ += dz * 0.28;
+            }
         }
     }
 
@@ -522,8 +574,13 @@ ApplicationWindow {
                     window.pitch = Math.max(-85, Math.min(85, pressPitch + (mouse.y - pressY) * 0.25));
                 }
                 onWheel: function(wheel) {
-                    if (wheel.angleDelta.y !== 0)
-                        window.zoomBy(Math.exp(-wheel.angleDelta.y / 900));
+                    if (wheel.angleDelta.y !== 0) {
+                        window.zoomBy(
+                            Math.exp(-wheel.angleDelta.y / 900),
+                            wheel.x / Math.max(1, viewMouse.width),
+                            wheel.y / Math.max(1, viewMouse.height)
+                        );
+                    }
                 }
                 Keys.onPressed: function(event) {
                     // GeoGebra/Matplotlib-style navigation: arrows pan, +/- zoom, Home/R reset.
