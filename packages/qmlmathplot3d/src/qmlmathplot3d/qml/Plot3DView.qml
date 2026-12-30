@@ -14,18 +14,27 @@ Item {
     clip: true
     focus: true
     activeFocusOnTab: true
+    Keys.onPressed: function(event) {
+        var panStep = 40.0;
+        if (event.key === Qt.Key_Left) {
+            root._camera().pan_view(-panStep, 0); event.accepted = true;
+        } else if (event.key === Qt.Key_Right) {
+            root._camera().pan_view(panStep, 0); event.accepted = true;
+        } else if (event.key === Qt.Key_Up) {
+            root._camera().pan_view(0, panStep); event.accepted = true;
+        } else if (event.key === Qt.Key_Down) {
+            root._camera().pan_view(0, -panStep); event.accepted = true;
+        } else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
+            root._camera().zoom_by(0.8, 0.5, 0.5); event.accepted = true;
+        } else if (event.key === Qt.Key_Minus || event.key === Qt.Key_Underscore) {
+            root._camera().zoom_by(1.25, 0.5, 0.5); event.accepted = true;
+        } else if (event.key === Qt.Key_Home || event.key === Qt.Key_R) {
+            root._camera().reset(); event.accepted = true;
+        }
+    }
 
     property Plot3D plot: defaultPlot
-    Plot3D {
-        id: defaultPlot
-    }
     property QtObject camera: root.plot.camera
-
-    SceneRenderer {
-        id: renderer
-        objectName: "sceneRenderer"
-        plot: root.plot
-    }
 
     function _camera() {
         return root.plot.camera;
@@ -180,14 +189,15 @@ Item {
         objectName: "viewMouse"
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        focus: true
+        preventStealing: true
+        focus: false
         hoverEnabled: false
         property real lastX: 0
         property real lastY: 0
         property bool panning: false
 
         onPressed: function(mouse) {
-            forceActiveFocus();
+            root.forceActiveFocus();
             root._camera().stop_animation();
             lastX = mouse.x;
             lastY = mouse.y;
@@ -207,30 +217,15 @@ Item {
                 root._camera().orbit_by(dx, dy);
         }
         onWheel: function(wheel) {
-            if (wheel.angleDelta.y !== 0) {
+            root.forceActiveFocus();
+            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y;
+            if (delta !== 0) {
                 root._camera().zoom_wheel(
-                    wheel.angleDelta.y,
+                    delta,
                     wheel.x / Math.max(1, width),
                     wheel.y / Math.max(1, height)
                 );
-            }
-        }
-        Keys.onPressed: function(event) {
-            var panStep = 40.0;
-            if (event.key === Qt.Key_Left) {
-                root._camera().pan_view(-panStep, 0); event.accepted = true;
-            } else if (event.key === Qt.Key_Right) {
-                root._camera().pan_view(panStep, 0); event.accepted = true;
-            } else if (event.key === Qt.Key_Up) {
-                root._camera().pan_view(0, panStep); event.accepted = true;
-            } else if (event.key === Qt.Key_Down) {
-                root._camera().pan_view(0, -panStep); event.accepted = true;
-            } else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
-                root._camera().zoom_by(0.8); event.accepted = true;
-            } else if (event.key === Qt.Key_Minus || event.key === Qt.Key_Underscore) {
-                root._camera().zoom_by(1.25); event.accepted = true;
-            } else if (event.key === Qt.Key_Home || event.key === Qt.Key_R) {
-                root._camera().reset(); event.accepted = true;
+                wheel.accepted = true;
             }
         }
     }
@@ -355,5 +350,15 @@ Item {
                 y: Math.round(modelData.screenY - height / 2)
             }
         }
+    }
+
+    SceneRenderer {
+        id: renderer
+        objectName: "sceneRenderer"
+        plot: root.plot
+    }
+
+    Plot3D {
+        id: defaultPlot
     }
 }

@@ -314,11 +314,13 @@ class Camera3D(QObject):
         if not self._zoom_timer.isActive():
             self._zoom_timer.start()
 
+    @Slot(float)
     @Slot(float, float, float)
     def zoom_by(self, factor: float, anchor_u: float = 0.5, anchor_v: float = 0.5) -> None:
         """Smoothly zoom by ``factor`` around a normalized viewport anchor."""
         self._zoom_goal(float(factor), float(anchor_u), float(anchor_v))
 
+    @Slot(float)
     @Slot(float, float, float)
     def zoom_wheel(self, angle_delta: float, anchor_u: float = 0.5,
                    anchor_v: float = 0.5) -> None:
@@ -331,6 +333,7 @@ class Camera3D(QObject):
         self._goal_distance = self._distance
         self._goal_target = QVector3D(self._target)
 
+    @Slot()
     def stop_animation(self) -> None:
         """Freeze the camera at its current animated state."""
         self._stop_timer()
