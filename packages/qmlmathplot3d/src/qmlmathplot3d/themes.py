@@ -5,7 +5,7 @@ hosts building their own view): background, grid plane, axes, ticks, text and th
 cycle.  The bundled sheets are Matplotlib's own style sheets, vendored verbatim into
 ``qmlmathplot3d/themes/*.mplstyle`` and redistributed under Matplotlib's BSD license (see
 ``themes/LICENSE.matplotlib``).  They are converted at load time; rcParams keys without a
-3-D equivalent (spines, figure size, dpi, legend, marker styles, …) are ignored.
+3-D equivalent (figure size, dpi, legend, marker styles, …) are ignored.
 
 Unlike Matplotlib's 2-D figure, the 3-D view keeps GeoGebra's default arrangement: three
 coordinate axes through the origin and the z=0 grid plane (see the QMLMathPlot trade-off of
@@ -156,7 +156,7 @@ def resolve(name: str) -> dict[str, object]:
     """Convert a theme into ``{style property: value}`` overrides.
 
     Only keys this package understands are returned; everything else in the style sheet
-    (spines, figure size, dpi, legend, markers, …) is dropped.  The built-in ``default``
+    (figure size, dpi, legend, markers, …) is dropped.  The built-in ``default``
     sheet is resolved with the z=0 grid plane kept on, matching GGB's default view.
     """
     values = raw(name)

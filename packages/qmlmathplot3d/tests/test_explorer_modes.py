@@ -339,6 +339,27 @@ def test_degenerate_quadrics_render_analytic_planes() -> None:
             assert max(abs(p[0] * p[1]) for p in mesh.positions) < 1e-9
 
 
+def test_ellipse_mode_rebuilds_on_zoom_and_keeps_on_rotation() -> None:
+    module = _explorer_module()
+    geometry = _Geometry()
+    explorer = module.SurfaceExplorer(geometry)
+    explorer.setMode("ellipse")
+    initial = geometry.mesh
+    assert initial is not None and initial.triangle_count > 0
+
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    zoomed = geometry.mesh
+    assert zoomed is not initial and zoomed is not None
+    explorer.setCamera(28.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    settled = geometry.mesh
+    assert settled is not zoomed
+
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=True)
+    assert geometry.mesh is settled
+    explorer.setCamera(45.0, 24.0, 4.0, 900.0, 700.0, interactive=False)
+    assert geometry.mesh is settled
+
+
 def test_implicit_mode_uses_analytic_quadric_meshes() -> None:
     module = _explorer_module()
     geometry = _Geometry()
@@ -356,9 +377,12 @@ def test_implicit_mode_uses_analytic_quadric_meshes() -> None:
         assert geometry.mesh is not None and geometry.mesh.triangle_count > 0
 
 
-def test_hyperbola_and_parabola_modes_build_tubes() -> None:
+def test_conic_modes_build_tubes() -> None:
     module = _explorer_module()
-    for mode, expression in (("hyperbola", "1, 1"), ("parabola", "1")):
+    for mode, expression in (
+        ("circle", "2"), ("ellipse", "3, 1"),
+        ("hyperbola", "1, 1"), ("parabola", "1"),
+    ):
         geometry = _Geometry()
         explorer = module.SurfaceExplorer(geometry)
         explorer.setMode(mode)
@@ -366,6 +390,15 @@ def test_hyperbola_and_parabola_modes_build_tubes() -> None:
         assert explorer.error == ""
         assert geometry.mesh is not None
         assert geometry.mesh.triangle_count > 0
+        assert geometry.mesh.positions, mode
+
+    bad = _Geometry()
+    explorer = module.SurfaceExplorer(bad)
+    explorer.setMode("ellipse")
+    previous = bad.mesh
+    explorer.setExpression("1, -2")
+    assert "positive" in explorer.error
+    assert bad.mesh is previous
 
 
 def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:

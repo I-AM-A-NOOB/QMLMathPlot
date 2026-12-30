@@ -523,7 +523,8 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   than adaptive curve sampling.
 - Hyperbola/parabola parameter ranges come from the clipping box projection along the
   transverse/eigen direction, then the operations are clipped with `clip_operations`.
-- The explorer exposes circle, hyperbola (``a, b``) and parabola (``p``) modes.
+- The explorer exposes circle, ellipse (``a, b``), hyperbola (``a, b``) and parabola
+  (``p``) modes; ellipse uses the same analytic path and `clip_operations` clipping.
 
 ## Clipping cube
 

@@ -5,7 +5,7 @@ The bundled ones are Matplotlib's own style sheets, vendored verbatim into
 ``qmlmathplot/themes/*.mplstyle`` and redistributed under Matplotlib's BSD license (see
 ``themes/LICENSE.matplotlib``). They are converted at load time: Matplotlib's ``rcParams``
 keys are mapped onto this library's property names, and keys that describe things this
-library does not have (spines, figure size, dpi, legend, marker styles, …) are ignored.
+library does not have (figure size, dpi, legend, marker styles, …) are ignored.
 
     plot.theme = "ggplot"
     plot.theme = "dark_background"

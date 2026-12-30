@@ -37,12 +37,14 @@ ApplicationWindow {
         "cos(t), sin(2*t), sin(3*t)"
     ]
     readonly property var circleSamples: ["1", "2", "3"]
+    readonly property var ellipseSamples: ["2, 1", "3, 1", "1, 2"]
     readonly property var hyperbolaSamples: ["1, 1", "2, 1", "1, 2"]
     readonly property var parabolaSamples: ["1", "2", "0.5"]
     readonly property var activeSamples:
         explorer.mode === "implicit" ? implicitSamples
         : explorer.mode === "curve" ? curveSamples
         : explorer.mode === "circle" ? circleSamples
+        : explorer.mode === "ellipse" ? ellipseSamples
         : explorer.mode === "hyperbola" ? hyperbolaSamples
         : explorer.mode === "parabola" ? parabolaSamples : surfaceSamples
 
@@ -284,6 +286,7 @@ ApplicationWindow {
                     { text: "F(x,y,z) = 0", value: "implicit" },
                     { text: "curve (t -> x,y,z)", value: "curve" },
                     { text: "circle (analytic)", value: "circle" },
+                    { text: "ellipse (analytic)", value: "ellipse" },
                     { text: "hyperbola (analytic)", value: "hyperbola" },
                     { text: "parabola (analytic)", value: "parabola" }
                 ]
@@ -297,6 +300,7 @@ ApplicationWindow {
             }
             Label { text: explorer.mode === "implicit" ? "F ="
                     : explorer.mode === "circle" ? "r ="
+                    : explorer.mode === "ellipse" ? "a, b ="
                     : explorer.mode === "hyperbola" ? "a, b ="
                     : explorer.mode === "parabola" ? "p ="
                     : explorer.mode === "curve" ? "curve =" : "z =" }
@@ -310,6 +314,8 @@ ApplicationWindow {
                     ? "x(t), y(t), z(t): cos(t), sin(t), t / 3 …"
                     : explorer.mode === "circle"
                     ? "radius: 2"
+                    : explorer.mode === "ellipse"
+                    ? "a, b: 2, 1"
                     : explorer.mode === "hyperbola"
                     ? "a, b: 1, 1"
                     : explorer.mode === "parabola"
