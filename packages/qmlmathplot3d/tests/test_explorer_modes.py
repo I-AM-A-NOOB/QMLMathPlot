@@ -556,7 +556,7 @@ def test_surface_wireframe_uses_uniform_parameter_lines_on_adaptive_mesh() -> No
     assert final_x and final_y
 
 
-def test_general_implicit_wireframe_uses_unique_marching_cubes_edges() -> None:
+def test_general_implicit_wireframe_uses_uniform_coordinate_plane_slices() -> None:
     module = _explorer_module()
     geometry = _Geometry()
     wire = _Geometry()
@@ -568,19 +568,27 @@ def test_general_implicit_wireframe_uses_unique_marching_cubes_edges() -> None:
     assert mesh is not None and wire.mesh is not None
     assert explorer._quadric is None
     assert wire.mesh.line_count > 0
-    assert wire.mesh.positions == mesh.positions
-    # Every emitted line is an actual edge of a marching-cubes triangle.
-    mesh_edges = {
-        tuple(sorted((mesh.indices[base + k], mesh.indices[base + (k + 1) % 3])))
-        for base in range(0, len(mesh.indices), 3)
-        for k in range(3)
-    }
-    wire_edges = {
-        tuple(sorted(wire.mesh.indices[i:i + 2]))
-        for i in range(0, len(wire.mesh.indices), 2)
-    }
-    assert wire_edges <= mesh_edges
-    assert len(wire_edges) > mesh.triangle_count
+    assert wire.mesh.positions != mesh.positions
+    # Every slice segment lies in a fixed coordinate plane at a uniform axis step,
+    # rather than exposing the Marching-Cubes triangulation edges.
+    step = explorer._wire_step
+    assert step > 0.0
+    fixed_axes: set[int] = set()
+    for i in range(0, len(wire.mesh.indices), 2):
+        a = wire.mesh.positions[wire.mesh.indices[i]]
+        b = wire.mesh.positions[wire.mesh.indices[i + 1]]
+        fixed = [axis for axis in range(3) if abs(a[axis] - b[axis]) <= 1e-8]
+        assert fixed
+        matched = False
+        for axis in fixed:
+            if abs(a[axis] / step - round(a[axis] / step)) <= 1e-6:
+                fixed_axes.add(axis)
+                matched = True
+        assert matched, f"slice segment is not on a uniform coordinate plane: {a} -> {b}"
+        for p in (a, b):
+            assert all(mesh.bounds_min[k] - 1e-6 <= p[k] <= mesh.bounds_max[k] + 1e-6
+                       for k in range(3))
+    assert len(fixed_axes) >= 2
     explorer.wireframeVisible = False
     assert wire.mesh is not None and wire.mesh.line_count == 0
 

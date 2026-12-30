@@ -221,6 +221,35 @@ def test_uniform_wireframe_slices_the_adaptive_mesh_at_fixed_lines() -> None:
     assert y_fixed == {-2.0, 0.0, 2.0}
 
 
+def test_implicit_wireframe_slices_the_marching_cubes_surface() -> None:
+    from qmlmathplot3d import implicit_surface, implicit_wireframe_mesh
+
+    def sphere(x: float, y: float, z: float) -> float:
+        return x * x + y * y + z * z - 1.0
+
+    mesh = implicit_surface(sphere, bounds=((-1.5, -1.5, -1.5), (1.5, 1.5, 1.5)),
+                            resolution=12)
+    wire = implicit_wireframe_mesh(mesh, x_lines=(-0.5, 0.0, 0.5),
+                                   y_lines=(-0.5, 0.0, 0.5),
+                                   z_lines=(-0.5, 0.0, 0.5))
+    assert wire.line_count > 0
+    assert wire.positions != mesh.positions
+    allowed = (-0.5, 0.0, 0.5)
+    fixed_axes: set[int] = set()
+    for i in range(0, len(wire.indices), 2):
+        a = wire.positions[wire.indices[i]]
+        b = wire.positions[wire.indices[i + 1]]
+        fixed = [axis for axis in range(3) if abs(a[axis] - b[axis]) <= 1e-8]
+        assert fixed
+        for axis in fixed:
+            assert any(abs(a[axis] - value) <= 1e-6 for value in allowed)
+            fixed_axes.add(axis)
+        # The slice follows the displayed piecewise-linear surface (within MC error).
+        for p in (a, b):
+            assert abs(sphere(*p)) < 0.15
+    assert len(fixed_axes) >= 2
+
+
 def test_regular_surface_is_a_fast_fixed_grid_preview() -> None:
     mesh = regular_surface(
         lambda x, y: x + y,

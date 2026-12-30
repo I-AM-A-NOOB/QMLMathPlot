@@ -275,8 +275,10 @@ the same uniform line positions.  `SurfaceGeometry(primitive="lines")` selects
 separate `wire_geometry` (`backendWireGeometry`) and populates it only while
 `wireframeVisible` is on (surface uses uniform slices; analytic implicit quadrics use
 paired-grid `wireframe_mesh`; general Marching-Cubes implicit meshes use
-`wireframe_mesh(..., all_edges=True)`, emitting each unique triangle edge because there is
-no parameter quad topology; other modes are empty), with `offset=0` and no mirrored copy.  QML
+`implicit_wireframe_mesh(mesh, x_lines=..., y_lines=..., z_lines=...)`, slicing the MC
+mesh with fixed world-coordinate planes at the same uniform axis step so the wireframe is
+a regular coordinate-plane grid rather than the MC triangulation; other modes are empty),
+with `offset=0` and no mirrored copy.  QML
 exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
 false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
 colour) at `wireOpacity` 1.0 (the earlier 0.55 alpha made the lines read as dim on

@@ -37,6 +37,7 @@ from qmlmathplot3d import (
     hyperboloid_mesh,
     implicit_resolution,
     implicit_surface,
+    implicit_wireframe_mesh,
     parabola_operations,
     parabolic_cylinder_mesh,
     paraboloid_mesh,
@@ -867,17 +868,24 @@ class SurfaceExplorer(QObject):
             return
         wire_mesh = None
         if self._wireframe_visible and self._mesh is not None:
+            step = self._wire_step
+            if not math.isfinite(step) or step <= 0.0:
+                step = camera_axis_layout(
+                    self._view_distance, 45.0,
+                    int(self._view_width), int(self._view_height),
+                )[1]
             if self._mode == "implicit":
-                wire_mesh = wireframe_mesh(
-                    self._mesh, all_edges=self._quadric is None,
-                )
+                if self._quadric is not None:
+                    wire_mesh = wireframe_mesh(self._mesh)
+                else:
+                    bmin, bmax = self._mesh.bounds_min, self._mesh.bounds_max
+                    wire_mesh = implicit_wireframe_mesh(
+                        self._mesh,
+                        x_lines=_uniform_parameter_lines(bmin[0], bmax[0], step),
+                        y_lines=_uniform_parameter_lines(bmin[1], bmax[1], step),
+                        z_lines=_uniform_parameter_lines(bmin[2], bmax[2], step),
+                    )
             elif self._mode == "surface":
-                step = self._wire_step
-                if not math.isfinite(step) or step <= 0.0:
-                    step = camera_axis_layout(
-                        self._view_distance, 45.0,
-                        int(self._view_width), int(self._view_height),
-                    )[1]
                 x0, x1 = self._mesh.bounds_min[0], self._mesh.bounds_max[0]
                 y0, y1 = self._mesh.bounds_min[1], self._mesh.bounds_max[1]
                 wire_mesh = uniform_wireframe_mesh(

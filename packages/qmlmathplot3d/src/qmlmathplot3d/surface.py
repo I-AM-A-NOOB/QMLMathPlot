@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .curves import CurveView3D
 
 __all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface", "regular_surface",
-           "wireframe_mesh", "uniform_wireframe_mesh"]
+           "wireframe_mesh", "uniform_wireframe_mesh", "implicit_wireframe_mesh"]
 
 Point = tuple[float, float, float]
 
@@ -792,3 +792,161 @@ def uniform_wireframe_mesh(
         (min(xs_out), min(ys_out), min(zs_out)),
         (max(xs_out), max(ys_out), max(zs_out)),
     )
+
+
+def implicit_wireframe_mesh(
+    mesh: SurfaceMesh,
+    *,
+    x_lines: Iterable[float] = (),
+    y_lines: Iterable[float] = (),
+    z_lines: Iterable[float] = (),
+) -> SurfaceMesh:
+    """Slice a general 3-D triangle surface with fixed world-coordinate planes.
+
+    An explicit surface has natural ``x=const`` / ``y=const`` parameter lines; for a
+    Marching-Cubes level set the analogous regular grid is its intersection with fixed
+    ``x``, ``y`` and ``z`` planes. Each triangle crossing a plane contributes its exact
+    cut segment, and shared cut points/segments are deduplicated so the result is a clean
+    uniform-spaced wireframe rather than the MC triangle triangulation.
+    """
+    empty = SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    positions = mesh.positions
+    normals = mesh.normals
+    indices = mesh.indices
+    if not positions or not indices:
+        return empty
+
+    planes = [(0, float(v)) for v in x_lines]
+    planes.extend((1, float(v)) for v in y_lines)
+    planes.extend((2, float(v)) for v in z_lines)
+    if not planes:
+        return empty
+
+    span = max(
+        mesh.bounds_max[0] - mesh.bounds_min[0],
+        mesh.bounds_max[1] - mesh.bounds_min[1],
+        mesh.bounds_max[2] - mesh.bounds_min[2],
+        1e-12,
+    )
+    eps = span * 1e-10
+    quantum = max(span * 1e-9, 1e-15)
+    out_positions: list[Point] = []
+    out_normals: list[Point] = []
+    out_lines: list[int] = []
+    point_map: dict[tuple[int, int, int], int] = {}
+    segment_map: set[tuple[int, int]] = set()
+
+    def add_vertex(point: Point, normal: Point) -> int:
+        key = (
+            int(round(point[0] / quantum)),
+            int(round(point[1] / quantum)),
+            int(round(point[2] / quantum)),
+        )
+        found = point_map.get(key)
+        if found is not None:
+            return found
+        length = math.sqrt(normal[0] * normal[0] + normal[1] * normal[1]
+                           + normal[2] * normal[2])
+        if length <= 1e-15:
+            unit = (0.0, 0.0, 1.0)
+        else:
+            unit = (normal[0] / length, normal[1] / length, normal[2] / length)
+        index = len(out_positions)
+        point_map[key] = index
+        out_positions.append(point)
+        out_normals.append(unit)
+        return index
+
+    def add_segment(a: int, b: int) -> None:
+        if a == b:
+            return
+        key = (a, b) if a < b else (b, a)
+        if key in segment_map:
+            return
+        segment_map.add(key)
+        out_lines.extend((a, b))
+
+    for axis, value in planes:
+        if value < mesh.bounds_min[axis] - eps or value > mesh.bounds_max[axis] + eps:
+            continue
+        for base in range(0, len(indices), 3):
+            i0, i1, i2 = indices[base], indices[base + 1], indices[base + 2]
+            p0, p1, p2 = positions[i0], positions[i1], positions[i2]
+            d0, d1, d2 = p0[axis] - value, p1[axis] - value, p2[axis] - value
+            if (d0 > eps and d1 > eps and d2 > eps) or (
+                d0 < -eps and d1 < -eps and d2 < -eps
+            ):
+                continue
+            n0, n1, n2 = normals[i0], normals[i1], normals[i2]
+
+            if abs(d0) <= eps and abs(d1) <= eps and abs(d2) <= eps:
+                a = add_vertex(p0, n0)
+                b = add_vertex(p1, n1)
+                c = add_vertex(p2, n2)
+                add_segment(a, b)
+                add_segment(b, c)
+                add_segment(c, a)
+                continue
+
+            cut_points: list[tuple[Point, Point]] = []
+            for pa, pb, na, nb, da, db in (
+                (p0, p1, n0, n1, d0, d1),
+                (p1, p2, n1, n2, d1, d2),
+                (p2, p0, n2, n0, d2, d0),
+            ):
+                if abs(da) <= eps:
+                    cut_points.append((pa, na))
+                if (da < -eps and db > eps) or (da > eps and db < -eps):
+                    t = da / (da - db)
+                    point = (
+                        pa[0] + (pb[0] - pa[0]) * t,
+                        pa[1] + (pb[1] - pa[1]) * t,
+                        pa[2] + (pb[2] - pa[2]) * t,
+                    )
+                    normal = (
+                        na[0] + (nb[0] - na[0]) * t,
+                        na[1] + (nb[1] - na[1]) * t,
+                        na[2] + (nb[2] - na[2]) * t,
+                    )
+                    cut_points.append((point, normal))
+            if len(cut_points) < 2:
+                continue
+            unique: dict[tuple[int, int, int], tuple[Point, Point]] = {}
+            for point, normal in cut_points:
+                key = (
+                    int(round(point[0] / quantum)),
+                    int(round(point[1] / quantum)),
+                    int(round(point[2] / quantum)),
+                )
+                if key not in unique:
+                    unique[key] = (point, normal)
+            ordered = list(unique.values())
+            if len(ordered) < 2:
+                continue
+            if len(ordered) == 2:
+                first, last = ordered
+            else:
+                best = (-1.0, ordered[0], ordered[1])
+                for i in range(len(ordered)):
+                    for j in range(i + 1, len(ordered)):
+                        dx = ordered[i][0][0] - ordered[j][0][0]
+                        dy = ordered[i][0][1] - ordered[j][0][1]
+                        dz = ordered[i][0][2] - ordered[j][0][2]
+                        dist2 = dx * dx + dy * dy + dz * dz
+                        if dist2 > best[0]:
+                            best = (dist2, ordered[i], ordered[j])
+                if best[0] <= eps * eps:
+                    continue
+                first, last = best[1], best[2]
+            a = add_vertex(*first)
+            b = add_vertex(*last)
+            add_segment(a, b)
+
+    if not out_lines:
+        return empty
+    smin = (min(p[0] for p in out_positions), min(p[1] for p in out_positions),
+            min(p[2] for p in out_positions))
+    smax = (max(p[0] for p in out_positions), max(p[1] for p in out_positions),
+            max(p[2] for p in out_positions))
+    return SurfaceMesh(tuple(out_positions), tuple(out_normals), tuple(out_lines),
+                       smin, smax)
