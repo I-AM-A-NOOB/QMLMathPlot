@@ -618,6 +618,9 @@ ApplicationWindow {
                     explorer.labels;
                     explorer.tickFontSize;
                     explorer.fontPixelSize;
+                    explorer.fontFamily;
+                    explorer.fontWeight;
+                    explorer.labelWeight;
                     explorer.range;
                     if (!view3d.camera || width <= 0 || height <= 0)
                         return [];
@@ -660,6 +663,8 @@ ApplicationWindow {
                             ? (label.axis === "x" ? -7.0 : 7.0) : 0.0;
                         var fontSize = (label.kind === "tick" || label.kind === "origin")
                             ? explorer.tickFontSize : explorer.fontPixelSize;
+                        var weight = label.kind === "axis"
+                            ? explorer.labelWeight : explorer.fontWeight;
                         var textW = Math.max(8.0, String(label.text).length * fontSize * 0.58 + 4.0);
                         var textH = fontSize * 1.15;
                         var cx = p.x + nx * offset;
@@ -689,7 +694,8 @@ ApplicationWindow {
                             axis: label.axis,
                             screenX: cx,
                             screenY: cy,
-                            fontSize: fontSize
+                            fontSize: fontSize,
+                            weight: weight
                         });
                     }
                     return result;
@@ -704,6 +710,8 @@ ApplicationWindow {
                         text: modelData.text
                         color: modelData.color
                         font.pixelSize: modelData.fontSize
+                        font.family: explorer.fontFamily
+                        font.weight: modelData.weight
                         x: Math.round(modelData.screenX - width / 2)
                         y: Math.round(modelData.screenY - height / 2)
                     }
@@ -727,6 +735,8 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     color: explorer.textColor
                     text: "adaptive CPU mesh → QQuick3DGeometry"
+                    font.family: explorer.fontFamily
+                    font.weight: explorer.fontWeight
                 }
             }
         }

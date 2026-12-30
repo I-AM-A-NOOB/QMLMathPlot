@@ -190,10 +190,15 @@ def figure_for(
         top=plot.ticks_top,
         right=plot.ticks_right,
     )
+    for tick_label in (*axes.get_xticklabels(), *axes.get_yticklabels()):
+        tick_label.set_fontfamily(plot.font_family)
+        tick_label.set_fontweight(plot.font_weight)
     if plot.minor_ticks:
         axes.minorticks_on()
-    axes.xaxis.label.set_fontsize(plot.font_size * PX_TO_PT)
-    axes.yaxis.label.set_fontsize(plot.font_size * PX_TO_PT)
+    for axis_label in (axes.xaxis.label, axes.yaxis.label):
+        axis_label.set_fontsize(plot.font_size * PX_TO_PT)
+        axis_label.set_fontfamily(plot.font_family)
+        axis_label.set_fontweight(plot.label_weight)
     if plot.xlabel:
         axes.set_xlabel(plot.xlabel, color=plot.text_color.name())
     if plot.ylabel:
@@ -201,6 +206,7 @@ def figure_for(
     if plot.title:
         axes.set_title(plot.title, color=plot.title_color.name(),
                        fontsize=plot.title_font_size * PX_TO_PT,
+                       fontfamily=plot.font_family,
                        fontweight="bold" if plot.title_bold else "normal")
 
     for index in range(plot.annotations.rowCount()):
@@ -213,6 +219,8 @@ def figure_for(
             "xytext": (annotation.xytext.x(), annotation.xytext.y()),
             "color": annotation.color.name(),
             "fontsize": annotation.fontSize * PX_TO_PT,
+            "fontfamily": plot.font_family,
+            "fontweight": plot.font_weight,
         }
         if annotation.arrow:
             options["arrowprops"] = {"arrowstyle": "->", "color": annotation.color.name()}
@@ -234,7 +242,10 @@ def figure_for(
         axes.plot(xs, ys, color=curve.color.name(), linewidth=curve.lineWidth * PX_TO_PT,
                   label=curve.label or curve.expression)
     if plot.legend and any(curve.label for curve in _visible_curves(plot)):
-        axes.legend(loc=plot.legend_position)
+        legend = axes.legend(loc=plot.legend_position)
+        for legend_text in legend.get_texts():
+            legend_text.set_fontfamily(plot.font_family)
+            legend_text.set_fontweight(plot.font_weight)
     return figure
 
 

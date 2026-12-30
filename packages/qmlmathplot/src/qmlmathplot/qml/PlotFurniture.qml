@@ -226,6 +226,8 @@ Item {
                     text: modelData[1]
                     color: furnitureRoot.plot.text_color
                     font.pixelSize: furnitureRoot.plot.tick_font_size
+                    font.family: furnitureRoot.plot.font_family
+                    font.weight: furnitureRoot.plot.font_weight
                     // centred on the tick, but never half off the item
                     x: Math.max(furnitureRoot._edgeInset - parent.x,
                                 Math.min(-Math.round(width / 2),
@@ -275,6 +277,8 @@ Item {
                     text: modelData[1]
                     color: furnitureRoot.plot.text_color
                     font.pixelSize: furnitureRoot.plot.tick_font_size
+                    font.family: furnitureRoot.plot.font_family
+                    font.weight: furnitureRoot.plot.font_weight
                     x: Math.max(furnitureRoot._edgeInset,
                                 Math.min(furniture.yAxisX - width
                                          - furnitureRoot._edgeInset,
@@ -353,6 +357,7 @@ Item {
         visible: text !== ""
         color: furnitureRoot.plot.title_color
         font.pixelSize: furnitureRoot.plot.title_font_size
+        font.family: furnitureRoot.plot.font_family
         font.bold: furnitureRoot.plot.title_bold
     }
 
@@ -368,6 +373,8 @@ Item {
         visible: text !== ""
         color: furnitureRoot.plot.text_color
         font.pixelSize: furnitureRoot.plot.font_size
+        font.family: furnitureRoot.plot.font_family
+        font.weight: furnitureRoot.plot.label_weight
     }
 
     Text {
@@ -376,6 +383,8 @@ Item {
         visible: text !== ""
         color: furnitureRoot.plot.text_color
         font.pixelSize: furnitureRoot.plot.font_size
+        font.family: furnitureRoot.plot.font_family
+        font.weight: furnitureRoot.plot.label_weight
         rotation: -90
         transformOrigin: Item.Center
         // Position the *rotated* bounding box: its visual width is `height`.

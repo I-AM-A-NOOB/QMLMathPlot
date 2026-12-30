@@ -112,6 +112,8 @@ Item {
                 text: model.text
                 color: model.color
                 font.pixelSize: model.fontSize
+                font.family: overlayRoot.plot.font_family
+                font.weight: overlayRoot.plot.font_weight
             }
         }
     }

@@ -319,12 +319,18 @@ origin label is omitted once any zero plane is outside the visible cube.  This m
 `qmlmathplot3d.themes` mirrors the 2-D package's theme resolver (without depending on it):
 `names()`, `raw()`, `resolve()`, `defaults()`.  Matplotlib's own `.mplstyle` sheets are
 vendored under `qmlmathplot3d/themes/` with `LICENSE.matplotlib`; mapping covers background,
-grid plane (`axes.grid`), grid/axis/tick colours and widths, tick length, text/font sizes,
-line width and `axes.prop_cycle`.  The built-in `default` sheet resolves with `grid=True`
-so the GGB z=0 plane stays visible by default; other sheets can hide it via `axes.grid`.
+grid plane (`axes3d.grid` then `axes.grid`), grid/axis/tick colours and widths, tick length,
+text/font sizes, `font.family` (generic families resolved through `font.<family>`),
+`font.weight`, `axes.labelweight` (Qt 1..1000 weights applied to labels/ticks),
+`lines.linewidth` and `axes.prop_cycle`.  Matplotlib has no rcParam for
+surface material/alpha (only 3-D pane colours), so the surface stays a normal lit PBR
+material; the QML labels/tick/axis chrome use the mapped font family and weights.  The
+built-in `default` sheet resolves with `grid=True` so the GGB z=0 plane stays visible by
+default; other sheets can hide it via `axes3d.grid`/`axes.grid`.
 `SurfaceExplorer` exposes camelCase style properties (`backgroundColor`, `gridVisible`,
 `gridColor`, `gridStyle`, `axisColor`, `tickColor`, `textColor`, `fontPixelSize`,
-`objectColor`, …), `theme`/`setTheme()`, `availableThemes`, and a toolbar picker; changing
+`fontFamily`, `fontWeight`, `labelWeight`, `objectColor`, …), `theme`/`setTheme()`,
+`availableThemes`, and a toolbar picker; changing
 a theme rebuilds axis/tick/label/grid geometry for widths and line style and updates QML
 material colours through `styleChanged`.  `grid_mesh(..., line_style=...)` implements
 Matplotlib's `-`/`--`/`:`/`-.` grid styles using short bar dashes (themes `bmh` and

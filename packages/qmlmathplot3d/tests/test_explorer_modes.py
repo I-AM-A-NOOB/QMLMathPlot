@@ -379,6 +379,9 @@ def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:
     assert explorer.objectColor == "#1f77b4"
     assert explorer.wireColor.lower() in ("black", "#000000")
     assert explorer.wireOpacity == 1.0
+    assert explorer.fontFamily == "sans-serif"
+    assert explorer.fontWeight == 400
+    assert explorer.labelWeight == 400
     default_layout = explorer._layout
     assert default_layout is not None
 
@@ -397,9 +400,12 @@ def test_explorer_themes_style_axes_and_keep_the_z0_grid_plane() -> None:
     assert explorer.gridColor == "white"
     assert explorer.objectColor == "#E24A33"
 
+    explorer.setTheme("classic")
+    assert explorer.fontFamily == "DejaVu Sans"
+
     with pytest.raises(KeyError):
         explorer.setTheme("no-such-theme")
-    assert explorer.theme == "ggplot", "a failed lookup must keep the current theme"
+    assert explorer.theme == "classic", "a failed lookup must keep the current theme"
 
 
 def test_panned_large_sphere_uses_the_partial_visibility_window() -> None:

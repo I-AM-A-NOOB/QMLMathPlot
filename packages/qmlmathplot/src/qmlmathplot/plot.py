@@ -33,6 +33,7 @@ def _to_color(value: object) -> QColor:
 #: for a colour, …).
 _CONVERTERS = {
     bool: bool,
+    int: int,
     float: float,
     str: str,
     QColor: _to_color,
@@ -111,6 +112,9 @@ class Plot(QObject):
     tickLengthChanged = Signal()
     fontSizeChanged = Signal()
     tickFontSizeChanged = Signal()
+    fontFamilyChanged = Signal()
+    fontWeightChanged = Signal()
+    labelWeightChanged = Signal()
     titleChanged = Signal()
     titleColorChanged = Signal()
     titleFontSizeChanged = Signal()
@@ -519,6 +523,9 @@ class Plot(QObject):
     tick_length: float = _style(float, "tick_length", tickLengthChanged, 4.67)
     font_size: float = _style(float, "font_size", fontSizeChanged, 13.33)
     tick_font_size: float = _style(float, "tick_font_size", tickFontSizeChanged, 13.33)
+    font_family: str = _style(str, "font_family", fontFamilyChanged, "sans-serif")
+    font_weight: int = _style(int, "font_weight", fontWeightChanged, 400)
+    label_weight: int = _style(int, "label_weight", labelWeightChanged, 400)
     title: str = _style(str, "title", titleChanged, "")
     #: Axis labels, drawn in `text_color` / `font_size` (Matplotlib's `axes.labelcolor` /
     #: `font.size`, which the theme converter already maps).

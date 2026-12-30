@@ -58,6 +58,8 @@ Item {
                         text: model.label
                         color: legendRoot.plot.text_color
                         font.pixelSize: legendRoot.plot.font_size
+                        font.family: legendRoot.plot.font_family
+                        font.weight: legendRoot.plot.font_weight
                     }
                 }
             }

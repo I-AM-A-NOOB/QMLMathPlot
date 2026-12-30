@@ -50,6 +50,21 @@ _SHORT_COLORS = {
 #: Font weights that mean "bold" (matplotlib's ``axes.titleweight``).
 _BOLD_WEIGHTS = frozenset({"bold", "heavy", "semibold", "black"})
 
+#: Matplotlib font-weight names -> Qt's 1..1000 numeric weight scale.
+_FONT_WEIGHTS = {
+    "thin": 100, "hairline": 100,
+    "extra-light": 200, "extra light": 200, "ultralight": 200, "ultra-light": 200,
+    "light": 300, "demilight": 350,
+    "book": 400, "normal": 400, "regular": 400, "roman": 400,
+    "medium": 500,
+    "semibold": 600, "semi-bold": 600, "demibold": 600, "demi-bold": 600, "demi": 600,
+    "bold": 700,
+    "heavy": 800, "extra-bold": 800, "extrabold": 800, "ultrabold": 800,
+    "black": 900, "extra-black": 950, "extra black": 950,
+}
+_FONT_GENERICS = ("sans-serif", "serif", "monospace", "cursive", "fantasy")
+_WEIGHT_KEYS = frozenset({"font.weight", "axes.labelweight"})
+
 #: For every Plot property, the style-sheet keys that can feed it, most specific first.
 #: A key that is absent is skipped; unknown keys are dropped entirely.
 _SOURCES: dict[str, tuple[str, ...]] = {
@@ -66,19 +81,37 @@ _SOURCES: dict[str, tuple[str, ...]] = {
     "text_color": ("text.color", "axes.labelcolor"),
     "tick_color": ("xtick.color", "ytick.color"),
     "tick_length": ("xtick.major.size", "ytick.major.size"),
+    "tick_width": ("xtick.major.width", "ytick.major.width", "axes.linewidth"),
+    "tick_pad": ("xtick.major.pad", "ytick.major.pad"),
+    "ticks_top": ("xtick.major.top",),
+    "ticks_right": ("ytick.major.right",),
     "font_size": ("font.size",),
     "tick_font_size": ("xtick.labelsize", "ytick.labelsize"),
+    "font_family": ("font.family",),
+    "font_weight": ("font.weight",),
+    "label_weight": ("axes.labelweight",),
     "title_color": ("axes.titlecolor",),
     "title_font_size": ("axes.titlesize",),
     "title_bold": ("axes.titleweight",),
+    "grid_x": ("axes.grid.axis",),
+    "grid_y": ("axes.grid.axis",),
+    "spine_top": ("axes.spines.top",),
+    "spine_bottom": ("axes.spines.bottom",),
+    "spine_left": ("axes.spines.left",),
+    "spine_right": ("axes.spines.right",),
 }
 
 #: Keys whose value is a boolean rather than text.
-_BOOL_KEYS = frozenset({"axes.grid", "axes.titleweight"})
+_BOOL_KEYS = frozenset({
+    "axes.grid", "axes.titleweight", "xtick.major.top", "ytick.major.right",
+    "axes.spines.top", "axes.spines.bottom", "axes.spines.left", "axes.spines.right",
+})
 #: Keys whose value is a size in points (converted to logical pixels).
 _PT_KEYS = frozenset({
     "grid.linewidth", "lines.linewidth", "axes.linewidth",
     "xtick.major.size", "ytick.major.size",
+    "xtick.major.width", "ytick.major.width",
+    "xtick.major.pad", "ytick.major.pad",
     "font.size", "xtick.labelsize", "ytick.labelsize", "axes.titlesize",
 })
 #: Keys whose value is a colour.
@@ -111,9 +144,10 @@ def raw(name: str) -> dict[str, str]:
 def resolve(name: str) -> dict[str, object]:
     """Convert a theme into ``{plot property: value}`` overrides.
 
-    Only keys this library understands are returned; everything else in the style sheet
-    (spines, figure size, dpi, legend, marker styles, …) is dropped, because there is no
-    figure, no axes box and no legend here.
+    Only keys this library understands are returned; figure size, dpi, legend entries,
+    marker styles and other figure-only keys are dropped.  The Plot keeps its zero-centred
+    axes by default (``axes_position`` is user state, not a theme property); the spine
+    booleans matter when a host explicitly selects ``axes_position="box"``.
     """
     values = raw(name)
     cycle = _parse_cycle(values.get("axes.prop_cycle", ""))
@@ -126,6 +160,13 @@ def resolve(name: str) -> dict[str, object]:
             if value is not None:
                 out[prop] = value
                 break
+    family = _font_family(values)
+    if family is not None:
+        out["font_family"] = family
+    axis = values.get("axes.grid.axis", "").strip().lower()
+    if axis in ("both", "x", "y"):
+        out["grid_x"] = axis in ("both", "x")
+        out["grid_y"] = axis in ("both", "y")
     return out
 
 
@@ -133,12 +174,14 @@ def _convert(key: str, text: str, cycle: list[str]) -> object | None:
     """One style-sheet value -> the value a Plot property expects (``None`` = skip)."""
     if key == "axes.prop_cycle":
         return cycle or None
-    if key == "axes.grid":
-        return text.strip().lower() in ("true", "1", "yes", "on")
     if key == "axes.titleweight":
         return text.strip().lower() in _BOLD_WEIGHTS
+    if key in _BOOL_KEYS:
+        return text.strip().lower() in ("true", "1", "yes", "on")
     if key == "grid.linestyle":
         return _LINE_STYLES.get(text.strip().lower())
+    if key in _WEIGHT_KEYS:
+        return _font_weight(text)
     if key in _PT_KEYS:
         return _size(text) * PT_TO_PX if key.endswith("size") else _number(text) * PT_TO_PX
     if key in _COLOR_KEYS:
@@ -159,6 +202,48 @@ def _parse(text: str) -> dict[str, str]:
         key, _, value = line.partition(":")
         out[key.strip()] = value.strip()
     return out
+
+
+def _family_list(text: str) -> list[str]:
+    """Matplotlib's ``font.family`` value (a name or a quoted/bracketed list)."""
+    text = text.strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    names = []
+    for part in text.split(","):
+        name = part.strip().strip("'\"").strip()
+        if name:
+            names.append(name)
+    return names
+
+
+def _font_family(values: dict[str, str]) -> str | None:
+    """Resolve ``font.family``, including generic families via ``font.<generic>``."""
+    families = _family_list(values.get("font.family", ""))
+    if not families:
+        return None
+    first = families[0]
+    generic = first.lower()
+    if generic in _FONT_GENERICS:
+        for candidate in _family_list(values.get(f"font.{generic}", "")):
+            if candidate.lower() not in _FONT_GENERICS:
+                return candidate
+        return generic
+    return first
+
+
+def _font_weight(text: str) -> int | None:
+    """Matplotlib font weight (name or number) -> Qt's 1..1000 numeric scale."""
+    low = text.strip().lower()
+    if low in _FONT_WEIGHTS:
+        return _FONT_WEIGHTS[low]
+    try:
+        value = float(low)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return max(1, min(1000, int(round(value))))
 
 
 def _number(text: str) -> float:

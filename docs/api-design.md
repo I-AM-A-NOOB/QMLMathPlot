@@ -344,15 +344,24 @@ property names:
 | `text.color`, `axes.labelcolor` | `textColor` |
 | `xtick.color`, `ytick.color` | `tickColor` |
 | `xtick.major.size`, `ytick.major.size` | `tickLength` |
+| `xtick.major.width`, `ytick.major.width` | `tickWidth` |
+| `xtick.major.pad`, `ytick.major.pad` | `tickPad` |
+| `xtick.major.top`, `ytick.major.right` | `ticksTop`, `ticksRight` |
+| `axes.grid.axis` | `gridX` / `gridY` |
+| `axes.spines.*` | `spineTop` / `spineBottom` / `spineLeft` / `spineRight` (used by `axes_position="box"`) |
 | `font.size` | `fontSize` |
 | `xtick.labelsize`, `ytick.labelsize` | `tickFontSize` |
+| `font.family` | `fontFamily` (generic families resolve through `font.<family>`) |
+| `font.weight`, `axes.labelweight` | `fontWeight`, `labelWeight` (Qt's 1..1000 scale) |
 | `axes.titlecolor` / `axes.titlesize` / `axes.titleweight` | `titleColor` / `titleFontSize` / `titleBold` |
 
 Values are converted the way Matplotlib reads them: points become logical pixels (×4/3),
 `w`/`k` short names, bare hex (`E5E5E5`), float grayscale (`0.8`) and `C0`… cycle references
-are all accepted. Keys describing things this library does not have (spines, figure size,
-dpi, legend, marker styles) are dropped silently, which is what makes dropping in an
-unmodified `.mplstyle` work.
+are all accepted; quoted `font.family` lists and named weights (`semibold`, `heavy`, …) are
+accepted too. Keys describing things this library does not have (figure size, dpi, legend
+entries, marker styles) are dropped silently, which is what makes dropping in an unmodified
+`.mplstyle` work. `axes_position` remains user state rather than a theme property, so the
+default axes stay zero-centred.
 
 Themes set the *defaults* for new artists and the plot's own furniture; an explicit
 `add_curve(color=...)` still wins, and nothing is global — a theme belongs to one `Plot`.
@@ -533,7 +542,7 @@ that concept), **reasonable gap** (it fits the model and is simply not built), a
 | markers / `scatter` | a different artist (points, not a stroke) |
 | `fill_between`, spans, bars | QML geometry, like `add_series` |
 | `bbox_inches="tight"` | trim an export to the drawn extent |
-| more style keys (font family, cycler over line style/marker) | the converter drops what it cannot map |
+| more style keys (cycler over line style/marker, font stretch/style) | the converter drops what it cannot map |
 | style *stacking* (`with plt.style.context([...])`) | one theme per `Plot` today |
 
 ### 11.3 Fundamental

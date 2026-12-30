@@ -73,8 +73,9 @@ Style properties (all have notify signals; themes write them):
 `grid_style`, `axis_color`, `axis_width`, `axes_position`, `color_cycle`, `line_width`,
 `text_color`, `tick_color`, `tick_length`, `tick_width`, `tick_pad`, `ticks_top`,
 `ticks_right`, `minor_ticks`, `spine_top`, `spine_bottom`, `spine_left`, `spine_right`,
-`font_size`, `tick_font_size`, `title`, `xlabel`, `ylabel`, `title_color`,
-`title_font_size`, `title_bold`, `legend`, `legend_position`.
+`font_size`, `tick_font_size`, `font_family`, `font_weight`, `label_weight`, `title`,
+`xlabel`, `ylabel`, `title_color`, `title_font_size`, `title_bold`, `legend`,
+`legend_position`.
 
 `axes_position` is `"zero"` (axes through the origin), `"edge"` (ticks at the item edge,
 no axis line) or `"box"` (four spines).

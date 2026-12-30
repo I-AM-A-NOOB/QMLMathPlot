@@ -479,6 +479,18 @@ class SurfaceExplorer(QObject):
     def tickFontSize(self) -> float:
         return float(self._style_value("tick_font_size"))
 
+    @Property(str, notify=styleChanged)
+    def fontFamily(self) -> str:
+        return str(self._style_value("font_family"))
+
+    @Property(int, notify=styleChanged)
+    def fontWeight(self) -> int:
+        return int(self._style_value("font_weight"))
+
+    @Property(int, notify=styleChanged)
+    def labelWeight(self) -> int:
+        return int(self._style_value("label_weight"))
+
     @Property(float, notify=styleChanged)
     def lineWidth(self) -> float:
         return float(self._style_value("line_width"))
