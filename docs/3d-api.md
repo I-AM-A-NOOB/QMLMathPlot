@@ -1,0 +1,158 @@
+# QMLMathPlot3D API and architecture (0.2)
+
+This document is the layer contract for `qmlmathplot3d`. The design mirrors
+[QMLMathPlot's MVVM](api.md): a Qt-independent geometry layer, a model layer of
+QObjects, a QtQuick3D view-model, a QML view, and hosts that own parsing.
+
+## Layers
+
+| Layer | Modules | Qt imports | Must not depend on |
+|---|---|---|---|
+| Geometry | `surface`, `parametric`, `implicit`, `quadrics`, `curves`, `axes`, `meshclip` | none | PySide6, QML, SymPy |
+| Theme | `themes` | none | Qt, SymPy |
+| Model | `camera`, `scene` | QtCore/QtGui | QtQuick3D, QML, SymPy |
+| View-model | `renderer`, `qtquick3d` | QtCore/QtGui/QtQuick3D | QML files, SymPy |
+| View | `view`, `qml/Plot3DView.qml` | QML/QtQuick3D | geometry maths, SymPy |
+| Widget | `widget` | QtWidgets/QtQuickWidgets | expression parsing |
+| Host | `examples/explorer_qtquick.py` | SymPy + Qt | library internals |
+
+`import qmlmathplot3d` resolves names lazily and does not import Qt. `SurfaceGeometry` is
+the only QtQuick3D object that packs meshes; `SceneRenderer` is the only object that turns
+model state into QtQuick3D geometry and axis labels.
+
+## Geometry layer
+
+### Meshes
+
+- `SurfaceMesh(positions, normals, indices, bounds_min, bounds_max, wire_indices=())`:
+  triangles (`indices` is three per triangle). `wire_indices` optionally stores two
+  indices per parameter-grid segment for an exact mesh-derived wireframe.
+- `LineMesh(positions, indices, bounds_min, bounds_max)`: line segments (two indices per
+  segment). No normals; `SurfaceGeometry` uploads it with
+  `QQuick3DGeometry.PrimitiveType.Lines`.
+
+The split prevents triangle and segment index conventions from being mixed at the API
+boundary. `SurfaceMesh.qtquick3d_bytes(two_sided=...)` packs triangles;
+`LineMesh.qtquick3d_bytes()` packs zero-normal line vertices.
+
+### Builders and generators
+
+- `AdaptiveSurfaceBuilder(f, x_range, y_range, *, tolerance=..., max_depth=..., min_depth=...,
+  view=None, pixel_tolerance=...)`: incremental `step(time_budget_ms=...)`, `done`, `mesh()`.
+- `adaptive_surface(...)`, `regular_surface(...)`.
+- `ParametricSurfaceBuilder(fn, u_range, v_range, ...)`, `adaptive_parametric_surface(...)`,
+  `regular_parametric_surface(...)`.
+- `implicit_resolution(extents, ...)`, `implicit_surface(fn, bounds, resolution)`.
+- Analytic quadrics: `sphere_mesh`, `ellipsoid_mesh`, `hyperboloid_mesh`, `cone_mesh`,
+  `paraboloid_mesh`, `cylinder_mesh`, `parabolic_cylinder_mesh`, `plane_mesh`,
+  `planes_mesh`, `transform_mesh`, `symmetric_eigen_3x3`.
+- Curves/conics: `plot_curve3d`, `tube_mesh`, `clip_operations`, `circle_operations`,
+  `ellipse_operations`, `hyperbola_operations`, `parabola_operations`, `clip_mesh`.
+- Axes/furniture: `axes_meshes`, `axis_ticks_meshes`, `grid_mesh`, `axes_labels`,
+  `camera_axis_layout`, `nice_range`, `bar_mesh`.
+- Wireframe slicing: `wireframe_mesh(mesh)`, `uniform_wireframe_mesh(mesh, x_lines=...,
+  y_lines=...)`, `implicit_wireframe_mesh(mesh, x_lines=..., y_lines=..., z_lines=...)`.
+  All return `LineMesh`. The old `offset`, `both_sides` and `all_edges` options are removed;
+  depth alignment belongs to the rendering layer (clip-space bias), not world geometry.
+
+## Model layer (QtCore/QtGui only)
+
+### `Camera3D`
+
+Properties: `yaw`, `pitch`, `distance`, `target` (mathematical z-up coordinates),
+`fov`, `viewport` (`QVector2D`), `eye`, `scene_eye`, `scene_target`, `euler_rotation`,
+`clip_near`, `clip_far`, `world_per_pixel`, `axis_extents`, `axis_step`, `range`,
+`home_distance`.
+
+Signals: `orientationChanged` (yaw/pitch), `projectionChanged` (distance/target/viewport/
+fov), `viewChanged` (all). Geometry rebuilds bind to `projectionChanged`; orbit only changes
+orientation and never triggers surface rebuilds.
+
+Slots: `set_viewport(w, h)`, `orbit_by(dx, dy)`, `pan_pixels(dx, dy)`, `pan_view(dx, dy)`,
+`zoom_by(factor, anchor_u=0.5, anchor_v=0.5)`, `zoom_wheel(angle_delta, u, v)`,
+`stop_animation()`, `reset()`, `set_view(yaw, pitch, distance, tx, ty, tz)`.
+
+`curve_view()` returns the pure `CurveView3D` projection object used by geometry builders.
+The model performs all camera mathematics; QML only forwards input actions.
+
+### `SceneObject`
+
+QObject properties: `name` (constant), `visible`, `color` (QColor), `twoSided`,
+`wireframeVisible`, `wireframeOpacity`. Python mesh API: `mesh`, `wire_mesh`,
+`set_mesh(SurfaceMesh | None)`, `set_wire_mesh(LineMesh | None)` with `meshChanged` and
+`wireMeshChanged`. Objects live in `Plot3D.objects` (`SceneObjectListModel`, QML role
+`sceneObject`).
+
+### `Plot3D`
+
+Properties: `camera` (constant `Camera3D`), `objects` (`SceneObjectListModel`), `theme`,
+`available_themes`, `object_color`, `wire_color`, and style properties using QMLMathPlot's
+snake_case convention: `background`, `grid`, `grid_color`, `grid_width`, `grid_alpha`,
+`grid_style`, `axis_color`, `axis_width`, `tick_color`, `tick_width`, `tick_length`,
+`text_color`, `font_size`, `tick_font_size`, `font_family`, `font_weight`,
+`label_weight`, `line_width`, `color_cycle`.
+
+Methods: `add_mesh(mesh=None, color=None, two_sided=True, name="", *, wire_mesh=None)`,
+`add_object(obj)`, `remove_object(obj)`, `clear_objects()`, `set_theme(name)`.
+Theme changes update auto-coloured objects (the default colour is `object_color`); an
+explicitly assigned object colour wins.
+
+## View-model layer
+
+### `SurfaceGeometry(QQuick3DGeometry)`
+
+`SurfaceGeometry(mesh=None, parent=None, *, two_sided=False)` accepts `SurfaceMesh` or
+`LineMesh`; `primitive` is inferred and exposed read-only. `set_mesh(mesh)` uploads and
+switches primitive type; `set_two_sided(flag)` re-uploads triangle geometry when changed.
+
+### `SceneRenderer(QObject)`
+
+QML/registered view-model bound to a `Plot3D`:
+
+- `plot`: model.
+- `gridGeometry`, `axisXGeometry`, `axisYGeometry`, `axisZGeometry`,
+  `tickXGeometry`, `tickYGeometry`, `tickZGeometry`: stable `SurfaceGeometry` objects.
+- `labels`: projected axis/tick label dictionaries (math-to-scene mapping is done in
+  `axes_labels`; QML maps scene points to screen and declutters).
+- `renderObjects`: `QAbstractListModel` with roles `sceneObject`, `geometry`,
+  `wireGeometry` consumed by `Repeater3D` delegates.
+
+It listens to `plot.camera.projectionChanged` (not orbit-only changes), `plot.styleChanged`
+and `plot.objects.objectsChanged`. Objects are lazily connected to mesh/wire/two-sided
+signals; removed objects release their geometries.
+
+## View layer
+
+### `Plot3DView.qml`
+
+Reusable QML item registered as `QmlMathPlot3D 1.0 Plot3DView`. Inject the model:
+
+```qml
+import QmlMathPlot3D 1.0
+Plot3DView { plot: myPlot; anchors.fill: parent }
+```
+
+Input is forwarded to `Camera3D`: left drag orbits, right/shift drag pans, wheel zooms at
+the cursor, arrow keys pan, `+`/`-` zoom, `Home`/`R` reset. Label layout is view-layer
+concern: it projects `renderer.labels` with `View3D.mapFrom3DScene`, offsets along the
+projected axis normal, clamps inside the viewport and drops overlapping tick labels.
+Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias `1e-7`.
+
+### `MathPlot3DWidget`
+
+`QQuickWidget` host exposing `.plot` and `.camera`; reports its size to
+`camera.set_viewport`. Construct a `QApplication` first.
+
+## Host boundary and migration (0.1 → 0.2)
+
+- Expression parsing/classification stays in `examples/explorer_qtquick.py` (SymPy).
+  `SurfaceExplorer` now owns only host policy and geometry generation:
+  `SurfaceExplorer(plot: Plot3D | None = None, *, async_refine=False)`.
+  It exposes `plot`, `sceneObject`, `camera`, expression/mode/interval controls, and
+  helper `setCamera`/`setView` for deterministic tests. Axes/labels/style/wire geometry are
+  no longer explorer properties; use `explorer.plot` and `explorer.sceneObject`.
+- `wireframe_mesh` returns `LineMesh`; `SurfaceGeometry(primitive=...)` is gone.
+- Style properties use QMLMathPlot's snake_case names on `Plot3D`; colour properties are
+  `QColor`.
+- `qmlmathplot3d` no longer declares `qmlmathplot-core` (it imported nothing from it) and
+  has no unused SymPy/Matplotlib extras; the explorer example uses SymPy directly.

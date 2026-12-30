@@ -8,49 +8,50 @@ from PySide6.QtCore import QByteArray
 from PySide6.QtGui import QVector3D
 from PySide6.QtQuick3D import QQuick3DGeometry
 
-from .surface import SurfaceMesh
+from .surface import LineMesh, SurfaceMesh
 
 __all__ = ["SurfaceGeometry"]
 
 
 class SurfaceGeometry(QQuick3DGeometry):
-    """A ``QQuick3DGeometry`` backed by a :class:`SurfaceMesh`.
+    """A ``QQuick3DGeometry`` backed by a :class:`SurfaceMesh` or :class:`LineMesh`.
 
-    Dynamic updates need :meth:`QQuick3DGeometry.update`; setting vertex data alone is not
-    enough in PySide6 6.12 (verified in the OpenGL/D3D11 PoC).
+    The primitive type is inferred from the mesh type. Dynamic updates need
+    :meth:`QQuick3DGeometry.update`; setting vertex data alone is not enough in PySide6 6.12.
     """
 
-    def __init__(self, mesh: SurfaceMesh | None = None, parent=None, *,
-                 two_sided: bool = False, primitive: str = "triangles") -> None:
+    def __init__(self, mesh: SurfaceMesh | LineMesh | None = None, parent=None, *,
+                 two_sided: bool = False) -> None:
         super().__init__(parent)
         self._configured = False
-        self._mesh: SurfaceMesh | None = None
-        if primitive not in ("triangles", "lines"):
-            raise ValueError("primitive must be 'triangles' or 'lines'")
-        self._primitive = primitive
-        self._two_sided = bool(two_sided) and primitive == "triangles"
+        self._mesh: SurfaceMesh | LineMesh | None = None
+        self._primitive = "triangles"
+        self._two_sided = bool(two_sided)
         if mesh is not None:
             self.set_mesh(mesh)
 
     @property
-    def mesh(self) -> SurfaceMesh | None:
+    def mesh(self) -> SurfaceMesh | LineMesh | None:
         return self._mesh
 
+    @property
+    def primitive(self) -> str:
+        """``"triangles"`` or ``"lines"``, inferred from the uploaded mesh type."""
+        return self._primitive
+
     def set_two_sided(self, two_sided: bool) -> None:
-        """Choose front-only or duplicated back-face geometry for subsequent uploads."""
-        two_sided = bool(two_sided) and self._primitive == "triangles"
-        if two_sided != self._two_sided:
-            self._two_sided = two_sided
+        """Choose front-only or duplicated back-face triangle geometry (re-uploads now)."""
+        two_sided = bool(two_sided)
+        if two_sided == self._two_sided:
+            return
+        self._two_sided = two_sided
+        if isinstance(self._mesh, SurfaceMesh):
+            self.set_mesh(self._mesh)
 
     def _configure(self) -> None:
         if self._configured:
             return
         self.setStride(24)
-        self.setPrimitiveType(
-            QQuick3DGeometry.PrimitiveType.Triangles
-            if self._primitive == "triangles"
-            else QQuick3DGeometry.PrimitiveType.Lines
-        )
         attr = QQuick3DGeometry.Attribute
         comp = attr.ComponentType
         self.addAttribute(attr.Semantic.PositionSemantic, 0, comp.F32Type)
@@ -58,10 +59,22 @@ class SurfaceGeometry(QQuick3DGeometry):
         self.addAttribute(attr.Semantic.IndexSemantic, 0, comp.U32Type)
         self._configured = True
 
-    def set_mesh(self, mesh: SurfaceMesh) -> None:
-        two_sided = self._two_sided and self._primitive == "triangles"
-        verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=two_sided)
+    def set_mesh(self, mesh: SurfaceMesh | LineMesh) -> None:
+        if not isinstance(mesh, (SurfaceMesh, LineMesh)):
+            raise TypeError("mesh must be a SurfaceMesh or LineMesh")
+        primitive = "lines" if isinstance(mesh, LineMesh) else "triangles"
+        two_sided = self._two_sided if primitive == "triangles" else False
+        if isinstance(mesh, SurfaceMesh):
+            verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=two_sided)
+        else:
+            verts, indices, smin, smax = mesh.qtquick3d_bytes()
         self._configure()
+        self._primitive = primitive
+        self.setPrimitiveType(
+            QQuick3DGeometry.PrimitiveType.Triangles
+            if primitive == "triangles"
+            else QQuick3DGeometry.PrimitiveType.Lines
+        )
         self._mesh = mesh
         self.setVertexData(QByteArray(verts))
         self.setIndexData(QByteArray(indices))

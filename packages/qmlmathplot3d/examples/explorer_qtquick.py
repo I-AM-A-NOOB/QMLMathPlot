@@ -19,15 +19,11 @@ from PySide6.QtQml import QQmlApplicationEngine
 from qmlmathplot3d import (
     CURVE_TUBE_SIDES,
     AdaptiveSurfaceBuilder,
-    CurveView3D,
     ParametricSurfaceBuilder,
-    SurfaceMesh,
+    Plot3D,
+    SceneObject,
     adaptive_parametric_surface,
     adaptive_surface,
-    axes_labels,
-    axes_meshes,
-    axis_ticks_meshes,
-    camera_axis_layout,
     circle_operations,
     clip_mesh,
     clip_operations,
@@ -35,7 +31,6 @@ from qmlmathplot3d import (
     cylinder_mesh,
     ellipse_operations,
     ellipsoid_mesh,
-    grid_mesh,
     hyperbola_operations,
     hyperboloid_mesh,
     implicit_resolution,
@@ -46,17 +41,16 @@ from qmlmathplot3d import (
     paraboloid_mesh,
     planes_mesh,
     plot_curve3d,
+    register_qml_types,
     regular_parametric_surface,
     regular_surface,
     sphere_mesh,
     symmetric_eigen_3x3,
-    themes,
     transform_mesh,
     tube_mesh,
     uniform_wireframe_mesh,
     wireframe_mesh,
 )
-from qmlmathplot3d.qtquick3d import SurfaceGeometry
 
 
 def _uniform_parameter_lines(lo: float, hi: float, step: float) -> tuple[float, ...]:
@@ -151,6 +145,13 @@ def _auto_curve_t_range(fn, extents: tuple[float, float, float],
 
 
 class SurfaceExplorer(QObject):
+    """Host/demo controller: expression parsing, geometry generation and adaptive updates.
+
+    The scene itself lives in :class:`Plot3D` (model) and is rendered by the reusable
+    ``Plot3DView`` / :class:`SceneRenderer`; this class never touches QtQuick3D geometry
+    or camera axes directly.  SymPy parsing remains in this demo host.
+    """
+
     expressionChanged = Signal()
     modeChanged = Signal()
     errorChanged = Signal()
@@ -158,53 +159,27 @@ class SurfaceExplorer(QObject):
     maxDepthChanged = Signal()
     resolutionChanged = Signal()
     statsChanged = Signal()
-    rangeChanged = Signal()
-    labelsChanged = Signal()
-    cameraDistanceChanged = Signal()
     curveRangeChanged = Signal()
     parametricRangeChanged = Signal()
-    themeChanged = Signal()
-    styleChanged = Signal()
-    wireframeChanged = Signal()
 
-    def __init__(self, geometry: SurfaceGeometry, *, grid_geometry: SurfaceGeometry | None = None,
-                 axis_geometries: dict[str, SurfaceGeometry] | None = None,
-                 tick_geometries: dict[str, SurfaceGeometry] | None = None,
-                 wire_geometry: SurfaceGeometry | None = None,
-                 async_refine: bool = False,
+    def __init__(self, plot: Plot3D | None = None, *, async_refine: bool = False,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._geometry = geometry
-        self._grid_geometry = grid_geometry
-        self._wire_geometry = wire_geometry
-        self._wireframe_visible = False
-        self._wire_mesh = None
-        self._axis_geometries = axis_geometries or {}
-        self._tick_geometries = tick_geometries or {}
-        self._labels: list[dict[str, object]] = []
-        self._theme = "default"
-        self._style: dict[str, object] = themes.defaults()
-        self._style.update(themes.resolve("default"))
-        self._extent = 0.0
-        self._step = 0.0
-        self._wire_step = 0.0
-        self._camera_distance = 9.0
-        self._yaw = 28.0
-        self._pitch = 24.0
-        self._view_distance = 9.0
-        self._target: tuple[float, float, float] = (0.0, 0.0, 0.0)
-        self._view_width = 900.0
-        self._view_height = 700.0
+        self._plot = plot if plot is not None else Plot3D(self)
+        if self._plot.parent() is None:
+            self._plot.setParent(self)
+        self._object: SceneObject = self._plot.add_mesh(
+            None, name="surface", two_sided=True
+        )
         self._mesh = None
-        self._layout: tuple[tuple[float, float, float], float] | None = None
+        self._wire_step = 0.0
         self._mode = "surface"
         self._expression = "sin(x) * cos(y)"
         self._error = ""
         self._tolerance = 1.5
         self._max_depth = 7
         self._resolution = 25
-        # Optional explicit parameter interval for curve mode (GGB Curve() always
-        # carries one); None means the bounded auto window below.
+        # Optional explicit parameter intervals (None means the bounded defaults).
         self._curve_t_min: float | None = None
         self._curve_t_max: float | None = None
         self._param_u_min: float | None = None
@@ -223,9 +198,26 @@ class SurfaceExplorer(QObject):
         self._last_live_mesh = 0.0
         self._builder: AdaptiveSurfaceBuilder | ParametricSurfaceBuilder | None = None
         self._refine_compute_ms = 0.0
+        self._suspend_camera_refine = False
         self._refine_timer = QTimer(self)
         self._refine_timer.setInterval(1)
         self._refine_timer.timeout.connect(self._refine_step)
+        self._settle_timer = QTimer(self)
+        self._settle_timer.setSingleShot(True)
+        self._settle_timer.setInterval(30)
+        self._settle_timer.timeout.connect(self._settle)
+        self._plot.camera.projectionChanged.connect(self._on_projection_changed)
+        self._object.wireframeChanged.connect(self._on_wireframe_changed)
+
+    @Property(QObject, constant=True)
+    def plot(self) -> Plot3D:
+        """The injected MVVM scene model."""
+        return self._plot
+
+    @Property(QObject, constant=True)
+    def sceneObject(self) -> SceneObject:
+        """The surface object owned by this host."""
+        return self._object
 
     @Property(str, notify=expressionChanged)
     def expression(self) -> str:
@@ -457,212 +449,86 @@ class SurfaceExplorer(QObject):
     def buildMs(self) -> float:
         return self._build_ms
 
-    @Property(float, notify=rangeChanged)
-    def range(self) -> float:
-        return self._extent
+    @Property(QObject, constant=True)
+    def camera(self):
+        """Convenience access to ``plot.camera``."""
+        return self._plot.camera
 
-    @Property("QVariant", notify=labelsChanged)
-    def labels(self) -> list[dict[str, object]]:
-        return self._labels
+    def _camera_scale(self) -> tuple[float, float, float, tuple[float, float, float]]:
+        camera = self._plot.camera
+        target = camera.target
+        viewport = camera.viewport
+        return (camera.distance, viewport.x(), viewport.y(),
+                (target.x(), target.y(), target.z()))
 
-    @Property(float, notify=cameraDistanceChanged)
-    def cameraDistance(self) -> float:
-        return self._camera_distance
+    def _on_wireframe_changed(self) -> None:
+        self._refresh_wireframe()
 
-    @Property(bool, notify=wireframeChanged)
-    def wireframeVisible(self) -> bool:
-        return self._wireframe_visible
-
-    @wireframeVisible.setter
-    def wireframeVisible(self, visible: bool) -> None:
-        visible = bool(visible)
-        if visible == self._wireframe_visible:
+    def _on_projection_changed(self) -> None:
+        if self._suspend_camera_refine:
             return
-        self._wireframe_visible = visible
-        self.wireframeChanged.emit()
-        if self._wire_geometry is not None and self._mesh is not None:
-            if visible and self._mode in ("surface", "parametric", "implicit"):
-                self._rebuild()
-            else:
-                self._wire_mesh = None
-                self._wire_geometry.set_mesh(
-                    SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-                )
+        if self._mesh is None:
+            return
+        self._settle_timer.stop()
+        self._rebuild(live=True)
+        self._settle_timer.start()
 
-    @Property(str, notify=styleChanged)
-    def wireColor(self) -> str:
-        return str(self._style_value("text_color"))
+    def _settle(self) -> None:
+        if self._mesh is None or not self._needs_refine:
+            return
+        if self._async_refine and self._mode in ("surface", "parametric"):
+            self._needs_refine = False
+            self._start_refinement()
+        else:
+            self._rebuild()
 
-    @Property(float, notify=styleChanged)
-    def wireOpacity(self) -> float:
-        return 1.0
-
-    # ------------------------------------------------------------------ themes
-    @Property(str, notify=themeChanged)
-    def theme(self) -> str:
-        return self._theme
-
-    @theme.setter
-    def theme(self, name: str) -> None:
-        self.setTheme(name)
-
-    @Property("QVariant", notify=themeChanged)
-    def availableThemes(self) -> list[str]:
-        return themes.names()
-
-    @Slot(str)
-    def setTheme(self, name: str) -> None:
-        """Apply a Matplotlib style sheet from :mod:`qmlmathplot3d.themes`."""
-        resolved = themes.resolve(name)  # raises KeyError before changing state
-        style = themes.defaults()
-        style.update(resolved)
-        self._style = style
-        changed = name != self._theme
-        self._theme = name
-        if changed:
-            self.themeChanged.emit()
-        self.styleChanged.emit()
-        # Widths and tick lengths feed the meshes; colours feed QML bindings.
-        self._layout = None
-        if self._mesh is not None:
-            self._update_axes(self._mesh)
-
-    def _style_value(self, key: str) -> object:
-        return self._style.get(key, themes.DEFAULT_STYLE.get(key))
-
-    @Property(str, notify=styleChanged)
-    def backgroundColor(self) -> str:
-        return str(self._style_value("background"))
-
-    @Property(bool, notify=styleChanged)
-    def gridVisible(self) -> bool:
-        return bool(self._style_value("grid"))
-
-    @Property(str, notify=styleChanged)
-    def gridColor(self) -> str:
-        return str(self._style_value("grid_color"))
-
-    @Property(float, notify=styleChanged)
-    def gridAlpha(self) -> float:
-        return float(self._style_value("grid_alpha"))
-
-    @Property(float, notify=styleChanged)
-    def gridWidth(self) -> float:
-        return float(self._style_value("grid_width"))
-
-    @Property(str, notify=styleChanged)
-    def gridStyle(self) -> str:
-        return str(self._style_value("grid_style"))
-
-    @Property(str, notify=styleChanged)
-    def axisColor(self) -> str:
-        return str(self._style_value("axis_color"))
-
-    @Property(float, notify=styleChanged)
-    def axisWidth(self) -> float:
-        return float(self._style_value("axis_width"))
-
-    @Property(str, notify=styleChanged)
-    def tickColor(self) -> str:
-        return str(self._style_value("tick_color"))
-
-    @Property(float, notify=styleChanged)
-    def tickWidth(self) -> float:
-        return float(self._style_value("tick_width"))
-
-    @Property(float, notify=styleChanged)
-    def tickLength(self) -> float:
-        return float(self._style_value("tick_length"))
-
-    @Property(str, notify=styleChanged)
-    def textColor(self) -> str:
-        return str(self._style_value("text_color"))
-
-    @Property(float, notify=styleChanged)
-    def fontPixelSize(self) -> float:
-        return float(self._style_value("font_size"))
-
-    @Property(float, notify=styleChanged)
-    def tickFontSize(self) -> float:
-        return float(self._style_value("tick_font_size"))
-
-    @Property(str, notify=styleChanged)
-    def fontFamily(self) -> str:
-        return str(self._style_value("font_family"))
-
-    @Property(int, notify=styleChanged)
-    def fontWeight(self) -> int:
-        return int(self._style_value("font_weight"))
-
-    @Property(int, notify=styleChanged)
-    def labelWeight(self) -> int:
-        return int(self._style_value("label_weight"))
-
-    @Property(float, notify=styleChanged)
-    def lineWidth(self) -> float:
-        return float(self._style_value("line_width"))
-
-    @Property("QVariant", notify=styleChanged)
-    def colorCycle(self) -> list[str]:
-        cycle = self._style_value("color_cycle")
-        return list(cycle) if isinstance(cycle, list) else []
-
-    @Property(str, notify=styleChanged)
-    def objectColor(self) -> str:
-        cycle = self.colorCycle
-        return cycle[0] if cycle else "#1f77b4"
-
-    @Slot(float, float, float, float, float, bool)
-    def setCamera(self, yaw: float, pitch: float, distance: float,
-                  width: float, height: float, interactive: bool = False) -> None:
-        """Update the sampling camera without changing the pan target."""
-        tx, ty, tz = (self._target[0], -self._target[2], self._target[1])
-        self._set_camera(yaw, pitch, distance, width, height, interactive, tx, ty, tz)
-
-    @Slot(float, float, float, float, float, bool, float, float, float)
-    def setView(self, yaw: float, pitch: float, distance: float,
-                width: float, height: float, interactive: bool,
-                target_x: float, target_y: float, target_z: float) -> None:
-        """Update camera plus scene-space pan target (QtQuick3D Y-up coordinates)."""
-        self._set_camera(yaw, pitch, distance, width, height, interactive,
-                         target_x, target_y, target_z)
-
-    def _set_camera(self, yaw: float, pitch: float, distance: float,
-                    width: float, height: float, interactive: bool,
-                    target_x: float, target_y: float, target_z: float) -> None:
-        yaw, pitch = float(yaw), float(pitch)
-        distance = max(1e-9, float(distance))
-        width = max(1.0, float(width))
-        height = max(1.0, float(height))
-        # scene (X,Y,Z) -> math (x,z,-y) = (X, -Z, Y)
-        target = (float(target_x), -float(target_z), float(target_y))
-        old_scale = (self._view_distance, self._view_width, self._view_height, self._target)
-        scale_changed = (distance, width, height, target) != old_scale
-        self._yaw, self._pitch = yaw, pitch
-        self._view_distance = distance
-        self._view_width, self._view_height = width, height
-        self._target = target
+    def _apply_camera_policy(self, scale_changed: bool, interactive: bool) -> None:
+        self._settle_timer.stop()
         if interactive:
-            # GGB updateForView(): translate/zoom rebuilds, rotation does not.  Surface
-            # zoom gets a cheap fixed-grid preview; implicit uses a capped MC grid; the
-            # curve resamples adaptively.  Full-quality rebuild happens when the gesture
-            # settles.
             if scale_changed:
                 self._rebuild(live=True)
-            elif self._mesh is not None:
-                self._update_axes(self._mesh)
             return
-        # Rotation alone keeps the current mesh; zoom/resize rebuilds it (all three kinds).
-        # A live preview from the previous interactive tick must also be refined even
-        # though the final interactive tick already stored the settled scale.
         if scale_changed or self._needs_refine:
             if self._async_refine and self._mode in ("surface", "parametric"):
                 self._needs_refine = False
                 self._start_refinement()
             else:
                 self._rebuild()
-        elif self._mesh is not None:
-            self._update_axes(self._mesh)
+
+    @Slot(float, float, float, float, float, bool)
+    def setCamera(self, yaw: float, pitch: float, distance: float,
+                  width: float, height: float, interactive: bool = False) -> None:
+        """Update the camera without changing the math pan target (host/test helper)."""
+        camera = self._plot.camera
+        target = camera.target
+        old_scale = self._camera_scale()
+        self._suspend_camera_refine = True
+        try:
+            camera.set_viewport(width, height)
+            camera.set_view(yaw, pitch, distance, target.x(), target.y(), target.z())
+        finally:
+            self._suspend_camera_refine = False
+        scale_changed = self._camera_scale() != old_scale
+        self._apply_camera_policy(scale_changed, interactive)
+
+    @Slot(float, float, float, float, float, bool, float, float, float)
+    def setView(self, yaw: float, pitch: float, distance: float,
+                width: float, height: float, interactive: bool,
+                target_x: float, target_y: float, target_z: float) -> None:
+        """Update camera plus QtQuick3D scene-space target (host/test helper)."""
+        old_scale = self._camera_scale()
+        # scene (X,Y,Z) -> math (X, -Z, Y)
+        target = (float(target_x), -float(target_z), float(target_y))
+        self._suspend_camera_refine = True
+        try:
+            self._plot.camera.set_viewport(width, height)
+            self._plot.camera.set_view(
+                yaw, pitch, distance, target[0], target[1], target[2]
+            )
+        finally:
+            self._suspend_camera_refine = False
+        scale_changed = self._camera_scale() != old_scale
+        self._apply_camera_policy(scale_changed, interactive)
 
     @Slot(str)
     def setMode(self, mode: str) -> None:
@@ -733,12 +599,13 @@ class SurfaceExplorer(QObject):
             self._error = str(exc)
             self.errorChanged.emit()
             return
-        extents, axis_step = camera_axis_layout(
-            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
-        )
-        self._wire_step = axis_step
+        camera = self._plot.camera
+        extents_v = camera.axis_extents
+        extents = (extents_v.x(), extents_v.y(), extents_v.z())
+        self._wire_step = camera.axis_step
         ex, ey, _ez = extents
-        tx, ty, _tz = self._target
+        target = camera.target
+        tx, ty, _tz = target.x(), target.y(), target.z()
         if self._mode == "parametric":
             u_range, v_range = self._parametric_ranges()
             builder = ParametricSurfaceBuilder(
@@ -780,21 +647,20 @@ class SurfaceExplorer(QObject):
         self._refine_timer.stop()
         self._builder = None
         started = time.perf_counter()
-        extents, _ = camera_axis_layout(
-            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
-        )
-        ex, ey, ez = extents
-        tx, ty, tz = self._target
+        camera = self._plot.camera
+        extents_v = camera.axis_extents
+        ex, ey, ez = extents_v.x(), extents_v.y(), extents_v.z()
+        target = camera.target
+        tx, ty, tz = target.x(), target.y(), target.z()
         mesh = clip_mesh(
             builder.mesh(),
             (tx - ex, ty - ey, tz - ez),
             (tx + ex, ty + ey, tz + ez),
         )
         self._mesh = mesh
-        self._geometry.set_two_sided(self._mode in ("surface", "parametric", "implicit"))
-        self._geometry.set_mesh(mesh)
+        self._object.twoSided = self._mode in ("surface", "parametric", "implicit")
+        self._object.set_mesh(mesh)
         self._refresh_wireframe()
-        self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
@@ -808,9 +674,8 @@ class SurfaceExplorer(QObject):
             now = time.perf_counter()
             # The camera animation updates at ~60 Hz; rebuilding the tube mesh every tick
             # costs more than a frame in Python.  Keep the world-space mesh and rebuild it
-            # at ~30 Hz, updating the axis range on the skipped ticks instead.
+            # at ~30 Hz; SceneRenderer already follows the camera projection independently.
             if now - self._last_live_mesh < 0.055 and self._mesh is not None:
-                self._update_axes(self._mesh)
                 return
             self._last_live_mesh = now
         radius = 0.0
@@ -851,12 +716,13 @@ class SurfaceExplorer(QObject):
             self.errorChanged.emit()
             return
         started = time.perf_counter()
-        extents, axis_step = camera_axis_layout(
-            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
-        )
-        self._wire_step = axis_step
-        ex, ey, ez = extents
-        tx, ty, tz = self._target
+        camera = self._plot.camera
+        extents_v = camera.axis_extents
+        self._wire_step = camera.axis_step
+        ex, ey, ez = extents_v.x(), extents_v.y(), extents_v.z()
+        extents = (ex, ey, ez)
+        target = camera.target
+        tx, ty, tz = target.x(), target.y(), target.z()
         bounds_min = (tx - ex, ty - ey, tz - ez)
         bounds_max = (tx + ex, ty + ey, tz + ez)
         if self._mode == "parametric":
@@ -943,9 +809,9 @@ class SurfaceExplorer(QObject):
             else:
                 cells = implicit_resolution(
                     extents,
-                    distance=self._view_distance,
-                    fov_deg=45.0,
-                    height=int(self._view_height),
+                    distance=camera.distance,
+                    fov_deg=camera.fov,
+                    height=max(1, int(camera.viewport.y())),
                     max_cells=self._resolution,
                 )
                 if live:
@@ -965,40 +831,41 @@ class SurfaceExplorer(QObject):
             if live:
                 operations = plot_curve3d(
                     fn, t_range, view,
-                    max_depth=7, min_sample_points=max(48.0, float(self._view_width) / 14.0),
+                    max_depth=7,
+                    min_sample_points=max(48.0, camera.viewport.x() / 14.0),
                 )
             else:
                 operations = plot_curve3d(fn, t_range, view)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
+            mesh = tube_mesh(operations, view, line_width=self._plot.line_width, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "circle":
             view = self._camera_view()
             operations = circle_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                            radius, view,
                                            bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
+            mesh = tube_mesh(operations, view, line_width=self._plot.line_width, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "ellipse":
             view = self._camera_view()
             operations = ellipse_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                             semi_a, semi_b, view,
                                             bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
+            mesh = tube_mesh(operations, view, line_width=self._plot.line_width, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "hyperbola":
             view = self._camera_view()
             operations = hyperbola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                               semi_a, semi_b, view,
                                               bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
+            mesh = tube_mesh(operations, view, line_width=self._plot.line_width, sides=6 if live else CURVE_TUBE_SIDES)
         elif self._mode == "parabola":
             view = self._camera_view()
             operations = parabola_operations((0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
                                              parabola_p, view,
                                              bounds_min=bounds_min, bounds_max=bounds_max)
             operations = clip_operations(operations, bounds_min, bounds_max)
-            mesh = tube_mesh(operations, view, line_width=self.lineWidth, sides=6 if live else CURVE_TUBE_SIDES)
+            mesh = tube_mesh(operations, view, line_width=self._plot.line_width, sides=6 if live else CURVE_TUBE_SIDES)
         else:
             # GGB samples z=f(x,y) over the visible clipping-cube x/y range, not a fixed
             # domain: the adaptive surface follows the camera scale.  Rotation keeps the
@@ -1024,10 +891,9 @@ class SurfaceExplorer(QObject):
             mesh = clip_mesh(mesh, bounds_min, bounds_max)
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
-        self._geometry.set_two_sided(self._mode in ("surface", "parametric", "implicit"))
-        self._geometry.set_mesh(mesh)
+        self._object.twoSided = self._mode in ("surface", "parametric", "implicit")
+        self._object.set_mesh(mesh)
         self._refresh_wireframe()
-        self._update_axes(mesh)
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
@@ -1036,16 +902,11 @@ class SurfaceExplorer(QObject):
 
     def _refresh_wireframe(self) -> None:
         """Rebuild the optional wireframe from the currently displayed surface mesh."""
-        if self._wire_geometry is None:
-            return
         wire_mesh = None
-        if self._wireframe_visible and self._mesh is not None:
-            step = self._wire_step
+        if self._object.wireframeVisible and self._mesh is not None:
+            step = self._plot.camera.axis_step
             if not math.isfinite(step) or step <= 0.0:
-                step = camera_axis_layout(
-                    self._view_distance, 45.0,
-                    int(self._view_width), int(self._view_height),
-                )[1]
+                step = self._wire_step
             if self._mode == "implicit":
                 if self._quadric is not None:
                     wire_mesh = wireframe_mesh(self._mesh)
@@ -1067,72 +928,10 @@ class SurfaceExplorer(QObject):
                 )
             elif self._mode == "parametric":
                 wire_mesh = wireframe_mesh(self._mesh)
-        self._wire_mesh = wire_mesh
-        self._wire_geometry.set_mesh(
-            wire_mesh if wire_mesh is not None
-            else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-        )
+        self._object.set_wire_mesh(wire_mesh)
 
-    def _camera_view(self) -> CurveView3D:
-        yaw, pitch = math.radians(self._yaw), math.radians(self._pitch)
-        d = self._view_distance
-        x = d * math.cos(pitch) * math.sin(yaw)
-        y = d * math.sin(pitch)
-        z = d * math.cos(pitch) * math.cos(yaw)
-        # Explorer scene coordinates are (X,Y,Z) = math (x,z,-y).
-        tx, ty, tz = self._target
-        return CurveView3D(eye=(tx + x, ty - z, tz + y), target=(tx, ty, tz),
-                           fov_deg=45.0,
-                           width=int(self._view_width), height=int(self._view_height))
-
-    def _update_axes(self, mesh) -> None:
-        # GGB follows the clipping-cube/view scale: the visible world half-extents come
-        # from the camera and viewport, and tick spacing is the 1/2/5 rule for ~100 px.
-        # The surface x/y range is the same visible extent (see _rebuild).
-        extents, step = camera_axis_layout(
-            self._view_distance, 45.0, int(self._view_width), int(self._view_height),
-        )
-        tx, ty, tz = self._target
-        world_per_pixel = (2.0 * self._view_distance
-                           * math.tan(math.radians(45.0) * 0.5)
-                           / max(1.0, self._view_height))
-        # Matplotlib-like thin neutral axes and short perpendicular tick marks, while
-        # keeping GGB's zero-centred three axes and z=0 grid plane.
-        axis_radius = world_per_pixel * max(0.55, self.axisWidth * 0.5)
-        tick_radius = world_per_pixel * max(0.45, self.tickWidth * 0.5)
-        tick_length = world_per_pixel * max(2.0, self.tickLength)
-        grid_radius = world_per_pixel * max(0.35, self.gridWidth * 0.5)
-        center = (tx, ty, tz)
-        grid_style = self.gridStyle
-        layout = (extents, step, center, axis_radius, tick_radius, tick_length, grid_radius,
-                  grid_style)
-        if layout != self._layout:
-            self._layout = layout
-            self._extent = max(extents)
-            self._step = step
-            if self._grid_geometry is not None:
-                # The z=0 grid is part of the clipping cube: hide it when panning z
-                # moves the visible range off the plane.
-                visible_zero = abs(center[2]) <= extents[2]
-                self._grid_geometry.set_mesh(
-                    grid_mesh(extents, step=step, radius=grid_radius, center=center,
-                              line_style=grid_style)
-                    if visible_zero
-                    else SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-                )
-            axes = axes_meshes(extents, axis_radius=axis_radius, center=center)
-            ticks = axis_ticks_meshes(extents, step=step, tick_radius=tick_radius,
-                                      tick_length=tick_length, center=center)
-            for name, geometry in self._axis_geometries.items():
-                geometry.set_mesh(axes[name])
-            for name, geometry in self._tick_geometries.items():
-                geometry.set_mesh(ticks[name])
-            self._labels = axes_labels(
-                extents, step=step, center=center,
-                text_color=self.textColor, tick_color=self.tickColor,
-            )
-            self.rangeChanged.emit()
-            self.labelsChanged.emit()
+    def _camera_view(self):
+        return self._plot.camera.curve_view()
 
 
 def _make_parametric_surface(text: str):
@@ -1658,26 +1457,12 @@ def _make_function(text: str, *, implicit: bool = False):
 
 def main() -> int:
     app = QGuiApplication(sys.argv[:1])
-    geometry = SurfaceGeometry(two_sided=True)
-    grid = SurfaceGeometry()
-    wire = SurfaceGeometry(primitive="lines")
-    axis_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
-    tick_geometries = {name: SurfaceGeometry() for name in ("x", "y", "z")}
-    explorer = SurfaceExplorer(geometry, grid_geometry=grid,
-                               axis_geometries=axis_geometries,
-                               tick_geometries=tick_geometries,
-                               wire_geometry=wire,
-                               async_refine=True)
+    plot = Plot3D()
+    explorer = SurfaceExplorer(plot, async_refine=True)
     explorer.rebuild()
+    register_qml_types()
 
     engine = QQmlApplicationEngine()
-    engine.rootContext().setContextProperty("backendGeometry", geometry)
-    engine.rootContext().setContextProperty("backendGridGeometry", grid)
-    engine.rootContext().setContextProperty("backendWireGeometry", wire)
-    for name, item in axis_geometries.items():
-        engine.rootContext().setContextProperty(f"backendAxis{name.upper()}Geometry", item)
-    for name, item in tick_geometries.items():
-        engine.rootContext().setContextProperty(f"backendAxis{name.upper()}TicksGeometry", item)
     engine.rootContext().setContextProperty("explorer", explorer)
     qml = Path(__file__).with_suffix(".qml")
     engine.load(QUrl.fromLocalFile(str(qml)))

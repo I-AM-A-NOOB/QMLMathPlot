@@ -1,54 +1,111 @@
 # QMLMathPlot3D
 
-A 3D mathematical plotting component for Qt Quick, developed alongside
-[QMLMathPlot](../../README.md). The design is informed by GeoGebra's 3D view, but the
-renderer and math protocol are independent.
+A 3-D mathematical plotting component for Qt Quick, developed alongside
+[QMLMathPlot](../../README.md). The renderer is mesh-first QtQuick3D with CPU geometry
+generation; the geometry maths is pure Python and carries no Qt dependency.
 
-Status: **project scaffold with a QtQuick3D PoC**. The renderer decision is mesh-first
-QtQuick3D with CPU geometry generation; see `AGENTS.md` for the PoC results and licensing.
-Run the self-contained surface PoC with:
+## Architecture (MVVM)
 
-```bash
-uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64
-uv run python packages/qmlmathplot3d/examples/poc_qtquick3d.py --grid 64 --gpu
+| Layer | Modules | Responsibility |
+|---|---|---|
+| Geometry/maths (no Qt) | `surface`, `parametric`, `implicit`, `quadrics`, `curves`, `axes`, `meshclip` | Adaptive tessellation, Marching Cubes, analytic quadrics/conics, clipping, wireframe slicing, `SurfaceMesh` / `LineMesh` |
+| Model (QtCore/QtGui only) | `camera.Camera3D`, `scene.Plot3D`, `scene.SceneObject` | Camera state and interaction, scene object list, theme/style properties, signals |
+| View-model (QtQuick3D adapter) | `renderer.SceneRenderer`, `qtquick3d.SurfaceGeometry` | Converts model meshes to `QQuick3DGeometry`, builds axes/grid/ticks/labels, synchronises object changes |
+| View (QML) | `qml/Plot3DView.qml` | `View3D`, camera, lights, models, wireframe material, label layout, pointer/keyboard input |
+| QtWidgets bridge | `widget.MathPlot3DWidget` | Hosts `Plot3DView` in a `QQuickWidget` |
+| Host | `examples/explorer_qtquick.py` | SymPy parsing/classification and adaptive rebuild policy only |
+
+`import qmlmathplot3d` is lazy and does not import Qt. Expression parsing is intentionally
+outside the library (same boundary as QMLMathPlot's `ProgramSource`).
+
+## Python model
+
+```python
+from qmlmathplot3d import Plot3D, regular_surface, wireframe_mesh
+
+plot = Plot3D()
+mesh = regular_surface(lambda x, y: x * x - y * y, resolution=32)
+obj = plot.add_mesh(mesh, name="saddle")
+obj.set_wire_mesh(wireframe_mesh(mesh))
+obj.wireframeVisible = True
+
+plot.camera.yaw = 35.0
+plot.camera.distance = 7.0
+plot.theme = "ggplot"          # any bundled Matplotlib style sheet
 ```
 
-The first CPU adaptive tessellator (quadtree, 2:1 balance, stitched centre fans) can be
-rendered with:
+`Plot3D` owns a `Camera3D` and an `objects` list model. `Camera3D` exposes `yaw`, `pitch`,
+`distance`, `math`-coordinate `target`, viewport, scene-space `scene_eye`/`scene_target`,
+and the interaction slots used by the view (`orbit_by`, `pan_pixels`, `pan_view`,
+`zoom_by`, `zoom_wheel`, `reset`). All style knobs (`background`, `grid`, `grid_color`,
+`axis_color`, `text_color`, `font_family`, `font_weight`, …) live on `Plot3D` and are shared
+with `qmlmathplot3d.themes`.
 
-```bash
-uv run python packages/qmlmathplot3d/examples/adaptive_surface.py --tolerance 0.05 --depth 6
+## QML view
+
+```python
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQuick import QQuickView
+from PySide6.QtCore import QUrl
+from qmlmathplot3d import Plot3D, qml_component_path, register_qml_types
+
+app = QGuiApplication([])
+register_qml_types()
+plot = Plot3D()
+view = QQuickView()
+view.setSource(QUrl.fromLocalFile(qml_component_path()))
+view.rootObject().setProperty("plot", plot)
+view.show()
 ```
 
-The interactive explorer demo adds a surface/implicit mode selector, expression field,
-presets, tolerance/depth or resolution controls, orbit/zoom and a stats/log pane:
+or from QML (`import QmlMathPlot3D 1.0`):
+
+```qml
+Plot3DView { plot: myPlot; anchors.fill: parent }
+```
+
+The view owns no persistent camera state: `Plot3DView` binds model properties and forwards
+mouse/wheel/key input to `Camera3D`. `MathPlot3DWidget` embeds the same component in
+QtWidgets layouts and exposes `.plot`.
+
+## Geometry API highlights
+
+- `adaptive_surface` / `AdaptiveSurfaceBuilder` and `adaptive_parametric_surface` /
+  `ParametricSurfaceBuilder` for adaptive meshes with `pixel_tolerance` and incremental
+  `step`.
+- `implicit_surface` / `implicit_resolution` for Marching Cubes level sets.
+- `sphere_mesh`, `ellipsoid_mesh`, `hyperboloid_mesh`, `cone_mesh`, `paraboloid_mesh`,
+  `cylinder_mesh`, `parabolic_cylinder_mesh`, `plane_mesh`, `planes_mesh`,
+  `transform_mesh`, `symmetric_eigen_3x3` for analytic quadrics and planes.
+- `circle_operations`, `ellipse_operations`, `hyperbola_operations`,
+  `parabola_operations`, `plot_curve3d`, `tube_mesh`, `clip_operations` for 3-D curves.
+- `axes_meshes`, `axis_ticks_meshes`, `grid_mesh`, `axes_labels`, `camera_axis_layout`.
+- Triangle meshes are `SurfaceMesh`; line overlays are a distinct `LineMesh`.
+  `SurfaceGeometry` infers the QtQuick3D primitive from the mesh type.
+
+## Explorer
 
 ```bash
 uv run python packages/qmlmathplot3d/examples/explorer_qtquick.py
 ```
 
-The demo host uses SymPy to turn text into a Python callable; the library itself does not
-parse expressions.
+The explorer is a host demo: it parses text with SymPy, generates geometry, and injects a
+`Plot3D` into `Plot3DView`. It supports explicit, implicit, parametric, curve and four
+analytic conic modes, themes, wireframes and adaptive refinement.
 
 ## Matplotlib-like themes
 
-The explorer has a Matplotlib look by default: white background, thin neutral black axes,
-perpendicular tick marks, grey z=0 grid plane, dark labels and tab10 blue surface/curve
-colours. It deliberately keeps GeoGebra's layout — three axes through the origin and the
-z=0 grid plane — instead of Matplotlib's edge panes and box spines (the same trade-off as
-QMLMathPlot's zero-centred 2-D axes).
-
-The theme picker uses `qmlmathplot3d.themes`, which converts Matplotlib `.mplstyle` sheets
-into style properties:
+The default look keeps GeoGebra's layout — three axes through the origin and the z=0 grid
+plane — while using Matplotlib colours, typography and line styles. The style sheets live
+in `qmlmathplot3d/themes/` under Matplotlib's BSD license
+(`themes/LICENSE.matplotlib`).
 
 ```python
 from qmlmathplot3d import themes
 
-themes.names()                    # bundled sheets, "default" first
-themes.resolve("ggplot")          # style overrides from the sheet
-themes.defaults()                 # Matplotlib-like defaults used by the explorer
+themes.names()        # bundled sheets, "default" first
+themes.resolve("ggplot")
+themes.defaults()     # package defaults before overrides
 ```
 
-`SurfaceExplorer.theme` / `setTheme(name)` applies a sheet; `availableThemes` lists the
-bundled names. The vendored sheets live in `qmlmathplot3d/themes/` under Matplotlib's BSD
-license (`themes/LICENSE.matplotlib`); unknown `rcParams` keys are ignored.
+See [`docs/3d-api.md`](../../docs/3d-api.md) for the full layer/API reference.

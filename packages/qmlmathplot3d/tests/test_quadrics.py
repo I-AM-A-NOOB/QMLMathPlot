@@ -224,18 +224,3 @@ def test_wireframe_mesh_keeps_quad_rows_without_triangle_diagonals() -> None:
     assert set(pairs) == outer
     assert wire.bounds_min == mesh.bounds_min
     assert wire.bounds_max == mesh.bounds_max
-
-
-def test_wireframe_normal_offset_has_two_sided_copies() -> None:
-    from qmlmathplot3d import wireframe_mesh
-
-    view = _view()
-    mesh = ellipsoid_mesh((0.0, 0.0, 0.0), (1.0, 1.0, 1.0), view, longitude=8)
-    base = wireframe_mesh(mesh)
-    offset = wireframe_mesh(mesh, offset=0.05, both_sides=True)
-    assert offset.line_count == base.line_count * 2
-    assert offset.vertex_count == base.vertex_count * 2
-    assert offset.bounds_min[0] < -1.04 and offset.bounds_max[0] > 1.04
-    # The first copy is pushed outward along the normal; the second is mirrored inward.
-    assert offset.positions[0] != base.positions[0]
-    assert offset.line_count > 0

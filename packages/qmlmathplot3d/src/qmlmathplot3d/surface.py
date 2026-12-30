@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, Callable, Iterable
 if TYPE_CHECKING:
     from .curves import CurveView3D
 
-__all__ = ["SurfaceMesh", "AdaptiveSurfaceBuilder", "adaptive_surface", "regular_surface",
-           "wireframe_mesh", "uniform_wireframe_mesh", "implicit_wireframe_mesh"]
+__all__ = ["SurfaceMesh", "LineMesh", "AdaptiveSurfaceBuilder", "adaptive_surface",
+           "regular_surface", "wireframe_mesh", "uniform_wireframe_mesh",
+           "implicit_wireframe_mesh"]
 
 Point = tuple[float, float, float]
 
@@ -73,11 +74,6 @@ class SurfaceMesh:
     def triangle_count(self) -> int:
         return len(self.indices) // 3
 
-    @property
-    def line_count(self) -> int:
-        """Number of line pairs when this mesh is packed with the Lines primitive."""
-        return len(self.indices) // 2
-
     def qtquick3d_bytes(
         self, *, two_sided: bool = False
     ) -> tuple[bytes, bytes, tuple[float, float, float], tuple[float, float, float]]:
@@ -111,6 +107,42 @@ class SurfaceMesh:
                 for side in (0, 2, 1)
             )
         indices = struct.pack("<" + "I" * len(index_values), *index_values)
+        smin = (self.bounds_min[0], self.bounds_min[2], -self.bounds_max[1])
+        smax = (self.bounds_max[0], self.bounds_max[2], -self.bounds_min[1])
+        return bytes(verts), indices, smin, smax
+
+
+@dataclass(frozen=True, slots=True)
+class LineMesh:
+    """A line-segment mesh in mathematical coordinates (x, y, z), z-up.
+
+    ``indices`` contains two vertex indices per segment.  Keeping lines in a distinct type
+    from :class:`SurfaceMesh` prevents triangle/line index conventions and ``two_sided``
+    packing from being mixed at the API boundary.
+    """
+
+    positions: tuple[Point, ...]
+    indices: tuple[int, ...]
+    bounds_min: Point
+    bounds_max: Point
+
+    @property
+    def vertex_count(self) -> int:
+        return len(self.positions)
+
+    @property
+    def line_count(self) -> int:
+        return len(self.indices) // 2
+
+    def qtquick3d_bytes(self) -> tuple[bytes, bytes, tuple[float, float, float],
+                                       tuple[float, float, float]]:
+        """Pack positions into 24-byte QtQuick3D vertices (zero normals) in scene Y-up."""
+        verts = bytearray(24 * len(self.positions))
+        offset = 0
+        for x, y, z in self.positions:
+            struct.pack_into("<6f", verts, offset, x, z, -y, 0.0, 0.0, 0.0)
+            offset += 24
+        indices = struct.pack("<" + "I" * len(self.indices), *self.indices)
         smin = (self.bounds_min[0], self.bounds_min[2], -self.bounds_max[1])
         smax = (self.bounds_max[0], self.bounds_max[2], -self.bounds_min[1])
         return bytes(verts), indices, smin, smax
@@ -563,21 +595,14 @@ def _neighbour_level(root: _Node, gx: int, gy: int, n: int) -> int:
     return node.level if node is not None else -1
 
 
-def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
-                   both_sides: bool = False,
-                   all_edges: bool = False) -> SurfaceMesh:
-    """Return parameter-grid lines from a triangle mesh as a Lines-primitive mesh.
+def wireframe_mesh(mesh: SurfaceMesh) -> LineMesh:
+    """Return parameter-grid lines from a triangle mesh as a :class:`LineMesh`.
 
     Meshes carrying ``wire_indices`` (adaptive surfaces) expose their cell-boundary
     segments directly, keeping longitude/latitude lines without triangle fan spokes.
     Otherwise paired triangles forming a quad (analytic quadric parameter grids use
     ``(a, b, d, a, d, c)`` blocks) omit the shared diagonal; unpaired triangles fall back
-    to all three edges.  Shared edges are emitted once.  ``all_edges=True`` emits every
-    unique triangle edge regardless of pairing (used for Marching-Cubes implicit meshes,
-    which have no parameter quad topology).
-
-    ``offset``/``both_sides`` are kept for callers that need an explicit overlay offset;
-    the explorer's default wireframe uses ``offset=0`` so it follows the surface exactly.
+    to all three edges.  Shared edges are emitted once.
     """
     if mesh.wire_indices:
         lines = list(mesh.wire_indices)
@@ -585,9 +610,9 @@ def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
         indices = mesh.indices
         n = len(indices)
         if n == 0:
-            return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+            return LineMesh((), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
         seen: set[tuple[int, int]] = set()
-        lines: list[int] = []
+        lines = []
 
         def add(a: int, b: int) -> None:
             if a == b:
@@ -603,60 +628,29 @@ def wireframe_mesh(mesh: SurfaceMesh, *, offset: float = 0.0,
             add(ib, ic)
             add(ic, ia)
 
-        if all_edges:
-            for i in range(0, n - 2, 3):
-                add_triangle(indices[i], indices[i + 1], indices[i + 2])
-        else:
-            i = 0
-            while i + 5 < n:
-                t1 = (indices[i], indices[i + 1], indices[i + 2])
-                t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
-                shared = [v for v in t1 if v in t2]
-                if len(shared) == 2:
-                    s0, s1 = shared
-                    for tri in (t1, t2):
-                        for k in range(3):
-                            a, b = tri[k], tri[(k + 1) % 3]
-                            if (a == s0 and b == s1) or (a == s1 and b == s0):
-                                continue
-                            add(a, b)
-                else:
-                    add_triangle(*t1)
-                    add_triangle(*t2)
-                i += 6
-            while i + 2 < n:
-                add_triangle(indices[i], indices[i + 1], indices[i + 2])
-                i += 3
-    if not lines:
-        return SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
-    if offset == 0.0:
-        return SurfaceMesh(mesh.positions, mesh.normals, tuple(lines),
-                           mesh.bounds_min, mesh.bounds_max)
-    if offset < 0.0:
-        raise ValueError("offset must be non-negative")
-    copies = 2 if both_sides else 1
-    positions: list[Point] = []
-    normals: list[Point] = []
-    all_lines: list[int] = []
-    for copy in range(copies):
-        sign = 1.0 if copy == 0 else -1.0
-        base = len(positions)
-        for p, n in zip(mesh.positions, mesh.normals):
-            length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
-            if length <= 1e-15:
-                nx, ny, nz = 0.0, 0.0, 0.0
+        i = 0
+        while i + 5 < n:
+            t1 = (indices[i], indices[i + 1], indices[i + 2])
+            t2 = (indices[i + 3], indices[i + 4], indices[i + 5])
+            shared = [v for v in t1 if v in t2]
+            if len(shared) == 2:
+                s0, s1 = shared
+                for tri in (t1, t2):
+                    for k in range(3):
+                        a, b = tri[k], tri[(k + 1) % 3]
+                        if (a == s0 and b == s1) or (a == s1 and b == s0):
+                            continue
+                        add(a, b)
             else:
-                nx, ny, nz = n[0] / length, n[1] / length, n[2] / length
-            positions.append((p[0] + sign * offset * nx,
-                              p[1] + sign * offset * ny,
-                              p[2] + sign * offset * nz))
-            normals.append(n)
-        all_lines.extend(base + index for index in lines)
-    smin = (min(p[0] for p in positions), min(p[1] for p in positions),
-            min(p[2] for p in positions))
-    smax = (max(p[0] for p in positions), max(p[1] for p in positions),
-            max(p[2] for p in positions))
-    return SurfaceMesh(tuple(positions), tuple(normals), tuple(all_lines), smin, smax)
+                add_triangle(*t1)
+                add_triangle(*t2)
+            i += 6
+        while i + 2 < n:
+            add_triangle(indices[i], indices[i + 1], indices[i + 2])
+            i += 3
+    if not lines:
+        return LineMesh((), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    return LineMesh(mesh.positions, tuple(lines), mesh.bounds_min, mesh.bounds_max)
 
 
 def uniform_wireframe_mesh(
@@ -664,19 +658,15 @@ def uniform_wireframe_mesh(
     *,
     x_lines: Iterable[float] = (),
     y_lines: Iterable[float] = (),
-) -> SurfaceMesh:
+) -> LineMesh:
     """Slice a height-field mesh along fixed parameter lines.
 
-    Unlike ``wireframe_mesh`` (which follows quadtree leaf boundaries), the line positions
-    here are caller-chosen uniform values.  Each line is intersected with the displayed
-    triangles and emits the exact piecewise-linear surface slice, so the wireframe keeps
-    GGB-like uniform square spacing while still following an adaptive surface without
-    falling behind it in z.  Segment endpoints are shared within a line; duplicate slices
-    from triangles meeting along an edge are removed.
+    Each line is intersected with the displayed triangles and emits the exact
+    piecewise-linear surface slice, so the wireframe keeps uniform square spacing while
+    following an adaptive surface without falling behind it in z.
     """
-    empty = SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    empty = LineMesh((), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     positions = mesh.positions
-    normals = mesh.normals
     indices = mesh.indices
     if not positions or not indices:
         return empty
@@ -693,9 +683,7 @@ def uniform_wireframe_mesh(
     )
     eps = span * 1e-10
     quantum = max(span * 1e-9, 1e-15)
-
     out_positions: list[Point] = []
-    out_normals: list[Point] = []
     out_lines: list[int] = []
 
     def slice_line(axis: int, value: float) -> None:
@@ -705,21 +693,14 @@ def uniform_wireframe_mesh(
         point_map: dict[int, int] = {}
         segment_map: set[tuple[int, int]] = set()
 
-        def add_vertex(point: Point, normal: Point) -> int:
+        def add_vertex(point: Point) -> int:
             key = int(round(point[other] / quantum))
             found = point_map.get(key)
             if found is not None:
                 return found
-            length = math.sqrt(normal[0] * normal[0] + normal[1] * normal[1]
-                               + normal[2] * normal[2])
-            if length <= 1e-15:
-                unit = (0.0, 0.0, 1.0)
-            else:
-                unit = (normal[0] / length, normal[1] / length, normal[2] / length)
             index = len(out_positions)
             point_map[key] = index
             out_positions.append(point)
-            out_normals.append(unit)
             return index
 
         for base in range(0, len(indices), 3):
@@ -730,43 +711,36 @@ def uniform_wireframe_mesh(
                 d0 < -eps and d1 < -eps and d2 < -eps
             ):
                 continue
-            n0, n1, n2 = normals[i0], normals[i1], normals[i2]
-            cut_points: list[tuple[Point, Point]] = []
-            for pa, pb, na, nb, da, db in (
-                (p0, p1, n0, n1, d0, d1),
-                (p1, p2, n1, n2, d1, d2),
-                (p2, p0, n2, n0, d2, d0),
+            cut_points: list[Point] = []
+            for pa, pb, da, db in (
+                (p0, p1, d0, d1),
+                (p1, p2, d1, d2),
+                (p2, p0, d2, d0),
             ):
                 if abs(da) <= eps:
-                    cut_points.append((pa, na))
+                    cut_points.append(pa)
                 if (da < -eps and db > eps) or (da > eps and db < -eps):
                     t = da / (da - db)
-                    point = (
+                    cut_points.append((
                         pa[0] + (pb[0] - pa[0]) * t,
                         pa[1] + (pb[1] - pa[1]) * t,
                         pa[2] + (pb[2] - pa[2]) * t,
-                    )
-                    normal = (
-                        na[0] + (nb[0] - na[0]) * t,
-                        na[1] + (nb[1] - na[1]) * t,
-                        na[2] + (nb[2] - na[2]) * t,
-                    )
-                    cut_points.append((point, normal))
+                    ))
             if len(cut_points) < 2:
                 continue
-            unique: dict[int, tuple[Point, Point]] = {}
-            for point, normal in cut_points:
+            unique: dict[int, Point] = {}
+            for point in cut_points:
                 key = int(round(point[other] / quantum))
                 if key not in unique:
-                    unique[key] = (point, normal)
+                    unique[key] = point
             if len(unique) < 2:
                 continue
             ordered = [unique[key] for key in sorted(unique)]
             first, last = ordered[0], ordered[-1]
-            if abs(first[0][other] - last[0][other]) <= eps:
+            if abs(first[other] - last[other]) <= eps:
                 continue
-            a = add_vertex(*first)
-            b = add_vertex(*last)
+            a = add_vertex(first)
+            b = add_vertex(last)
             if a == b:
                 continue
             key = (a, b) if a < b else (b, a)
@@ -785,9 +759,8 @@ def uniform_wireframe_mesh(
     xs_out = [p[0] for p in out_positions]
     ys_out = [p[1] for p in out_positions]
     zs_out = [p[2] for p in out_positions]
-    return SurfaceMesh(
+    return LineMesh(
         tuple(out_positions),
-        tuple(out_normals),
         tuple(out_lines),
         (min(xs_out), min(ys_out), min(zs_out)),
         (max(xs_out), max(ys_out), max(zs_out)),
@@ -800,18 +773,10 @@ def implicit_wireframe_mesh(
     x_lines: Iterable[float] = (),
     y_lines: Iterable[float] = (),
     z_lines: Iterable[float] = (),
-) -> SurfaceMesh:
-    """Slice a general 3-D triangle surface with fixed world-coordinate planes.
-
-    An explicit surface has natural ``x=const`` / ``y=const`` parameter lines; for a
-    Marching-Cubes level set the analogous regular grid is its intersection with fixed
-    ``x``, ``y`` and ``z`` planes. Each triangle crossing a plane contributes its exact
-    cut segment, and shared cut points/segments are deduplicated so the result is a clean
-    uniform-spaced wireframe rather than the MC triangle triangulation.
-    """
-    empty = SurfaceMesh((), (), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+) -> LineMesh:
+    """Slice a general 3-D triangle surface with fixed world-coordinate planes."""
+    empty = LineMesh((), (), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     positions = mesh.positions
-    normals = mesh.normals
     indices = mesh.indices
     if not positions or not indices:
         return empty
@@ -831,12 +796,11 @@ def implicit_wireframe_mesh(
     eps = span * 1e-10
     quantum = max(span * 1e-9, 1e-15)
     out_positions: list[Point] = []
-    out_normals: list[Point] = []
     out_lines: list[int] = []
     point_map: dict[tuple[int, int, int], int] = {}
     segment_map: set[tuple[int, int]] = set()
 
-    def add_vertex(point: Point, normal: Point) -> int:
+    def add_vertex(point: Point) -> int:
         key = (
             int(round(point[0] / quantum)),
             int(round(point[1] / quantum)),
@@ -845,16 +809,9 @@ def implicit_wireframe_mesh(
         found = point_map.get(key)
         if found is not None:
             return found
-        length = math.sqrt(normal[0] * normal[0] + normal[1] * normal[1]
-                           + normal[2] * normal[2])
-        if length <= 1e-15:
-            unit = (0.0, 0.0, 1.0)
-        else:
-            unit = (normal[0] / length, normal[1] / length, normal[2] / length)
         index = len(out_positions)
         point_map[key] = index
         out_positions.append(point)
-        out_normals.append(unit)
         return index
 
     def add_segment(a: int, b: int) -> None:
@@ -877,49 +834,42 @@ def implicit_wireframe_mesh(
                 d0 < -eps and d1 < -eps and d2 < -eps
             ):
                 continue
-            n0, n1, n2 = normals[i0], normals[i1], normals[i2]
 
             if abs(d0) <= eps and abs(d1) <= eps and abs(d2) <= eps:
-                a = add_vertex(p0, n0)
-                b = add_vertex(p1, n1)
-                c = add_vertex(p2, n2)
+                a = add_vertex(p0)
+                b = add_vertex(p1)
+                c = add_vertex(p2)
                 add_segment(a, b)
                 add_segment(b, c)
                 add_segment(c, a)
                 continue
 
-            cut_points: list[tuple[Point, Point]] = []
-            for pa, pb, na, nb, da, db in (
-                (p0, p1, n0, n1, d0, d1),
-                (p1, p2, n1, n2, d1, d2),
-                (p2, p0, n2, n0, d2, d0),
+            cut_points: list[Point] = []
+            for pa, pb, da, db in (
+                (p0, p1, d0, d1),
+                (p1, p2, d1, d2),
+                (p2, p0, d2, d0),
             ):
                 if abs(da) <= eps:
-                    cut_points.append((pa, na))
+                    cut_points.append(pa)
                 if (da < -eps and db > eps) or (da > eps and db < -eps):
                     t = da / (da - db)
-                    point = (
+                    cut_points.append((
                         pa[0] + (pb[0] - pa[0]) * t,
                         pa[1] + (pb[1] - pa[1]) * t,
                         pa[2] + (pb[2] - pa[2]) * t,
-                    )
-                    normal = (
-                        na[0] + (nb[0] - na[0]) * t,
-                        na[1] + (nb[1] - na[1]) * t,
-                        na[2] + (nb[2] - na[2]) * t,
-                    )
-                    cut_points.append((point, normal))
+                    ))
             if len(cut_points) < 2:
                 continue
-            unique: dict[tuple[int, int, int], tuple[Point, Point]] = {}
-            for point, normal in cut_points:
+            unique: dict[tuple[int, int, int], Point] = {}
+            for point in cut_points:
                 key = (
                     int(round(point[0] / quantum)),
                     int(round(point[1] / quantum)),
                     int(round(point[2] / quantum)),
                 )
                 if key not in unique:
-                    unique[key] = (point, normal)
+                    unique[key] = point
             ordered = list(unique.values())
             if len(ordered) < 2:
                 continue
@@ -929,17 +879,17 @@ def implicit_wireframe_mesh(
                 best = (-1.0, ordered[0], ordered[1])
                 for i in range(len(ordered)):
                     for j in range(i + 1, len(ordered)):
-                        dx = ordered[i][0][0] - ordered[j][0][0]
-                        dy = ordered[i][0][1] - ordered[j][0][1]
-                        dz = ordered[i][0][2] - ordered[j][0][2]
+                        dx = ordered[i][0] - ordered[j][0]
+                        dy = ordered[i][1] - ordered[j][1]
+                        dz = ordered[i][2] - ordered[j][2]
                         dist2 = dx * dx + dy * dy + dz * dz
                         if dist2 > best[0]:
                             best = (dist2, ordered[i], ordered[j])
                 if best[0] <= eps * eps:
                     continue
                 first, last = best[1], best[2]
-            a = add_vertex(*first)
-            b = add_vertex(*last)
+            a = add_vertex(first)
+            b = add_vertex(last)
             add_segment(a, b)
 
     if not out_lines:
@@ -948,5 +898,4 @@ def implicit_wireframe_mesh(
             min(p[2] for p in out_positions))
     smax = (max(p[0] for p in out_positions), max(p[1] for p in out_positions),
             max(p[2] for p in out_positions))
-    return SurfaceMesh(tuple(out_positions), tuple(out_normals), tuple(out_lines),
-                       smin, smax)
+    return LineMesh(tuple(out_positions), tuple(out_lines), smin, smax)

@@ -924,29 +924,14 @@ requires-dist = [{ name = "pyside6", specifier = ">=6.12" }]
 
 [[package]]
 name = "qmlmathplot3d"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/qmlmathplot3d" }
 dependencies = [
     { name = "pyside6" },
-    { name = "qmlmathplot-core" },
-]
-
-[package.optional-dependencies]
-calc = [
-    { name = "sympy" },
-]
-matplotlib = [
-    { name = "matplotlib" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "matplotlib", marker = "extra == 'matplotlib'", specifier = ">=3.8" },
-    { name = "pyside6", specifier = ">=6.12" },
-    { name = "qmlmathplot-core", editable = "packages/qmlmathplot-core" },
-    { name = "sympy", marker = "extra == 'calc'", specifier = ">=1.14" },
-]
-provides-extras = ["calc", "matplotlib"]
+requires-dist = [{ name = "pyside6", specifier = ">=6.12" }]
 
 [[package]]
 name = "ruff"

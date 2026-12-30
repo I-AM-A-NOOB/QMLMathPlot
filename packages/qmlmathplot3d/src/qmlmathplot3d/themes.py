@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-__all__ = ["names", "raw", "resolve"]
+__all__ = ["names", "raw", "resolve", "defaults"]
 
 THEME_DIR = Path(__file__).with_name("themes")
 

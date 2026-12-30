@@ -1,0 +1,234 @@
+"""Layer and MVVM tests: Qt-free geometry, model, QtQuick3D view-model and QML view."""
+from __future__ import annotations
+
+import math
+import subprocess
+import sys
+
+import pytest
+from qmlmathplot3d import (
+    Camera3D,
+    LineMesh,
+    Plot3D,
+    SceneObject,
+    SceneRenderer,
+    SurfaceGeometry,
+    regular_surface,
+    wireframe_mesh,
+)
+
+
+def test_package_import_does_not_import_qt() -> None:
+    code = (
+        "import sys, qmlmathplot3d; "
+        "assert not any(name.startswith('PySide6') for name in sys.modules), "
+        "[n for n in sys.modules if n.startswith('PySide6')][:5]"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_camera_projection_and_signal_layers() -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    assert isinstance(camera, Camera3D)
+    view = camera.curve_view()
+    eye = camera.eye
+    assert view.eye == pytest.approx((eye.x(), eye.y(), eye.z()))
+    target = camera.target
+    assert view.target == pytest.approx((target.x(), target.y(), target.z()))
+    scene = camera.scene_eye
+    assert (scene.x(), scene.y(), scene.z()) == pytest.approx((eye.x(), eye.z(), -eye.y()))
+
+    orientation = []
+    projection = []
+    camera.orientationChanged.connect(lambda: orientation.append(1))
+    camera.projectionChanged.connect(lambda: projection.append(1))
+    camera.yaw = camera.yaw + 10.0
+    assert orientation and not projection, "orbit only changes orientation"
+    camera.distance = camera.distance * 0.5
+    assert projection
+    camera.set_viewport(800, 600)
+    assert camera.viewport.x() == 800 and camera.viewport.y() == 600
+
+
+def test_camera_pan_zoom_and_reset(app) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    start = camera.target
+    camera.pan_pixels(20.0, 0.0)
+    moved = camera.target
+    assert (moved.x(), moved.y(), moved.z()) != (start.x(), start.y(), start.z())
+    camera.reset()
+    reset = camera.target
+    assert (reset.x(), reset.y(), reset.z()) == pytest.approx((0.0, 0.0, 0.0))
+
+    # Zoom keeps the world point under the cursor on the same screen ray.
+    yaw, pitch = math.radians(camera.yaw), math.radians(camera.pitch)
+    right = (math.cos(yaw), math.sin(yaw), 0.0)
+    up = (-math.sin(yaw) * math.sin(pitch),
+          -math.cos(yaw) * math.sin(pitch), math.cos(pitch))
+    anchor_u, anchor_v = 0.25, 0.30
+    target = camera.target
+    base_distance = camera.distance
+    half_h = base_distance * math.tan(math.radians(camera.fov) * 0.5)
+    aspect = 900.0 / 700.0
+    ux = (anchor_u - 0.5) * 2.0
+    uy = (0.5 - anchor_v) * 2.0
+    point = (
+        target.x() + ux * half_h * aspect * right[0] + uy * half_h * up[0],
+        target.y() + ux * half_h * aspect * right[1] + uy * half_h * up[1],
+        target.z() + ux * half_h * aspect * right[2] + uy * half_h * up[2],
+    )
+    before = camera.curve_view().project(point)
+    assert before is not None
+    camera.zoom_by(0.5, anchor_u, anchor_v)
+    for _ in range(300):
+        camera._animate_step()
+        if not camera._zoom_timer.isActive():
+            break
+    after = camera.curve_view().project(point)
+    assert after is not None
+    assert after[0] == pytest.approx(before[0], abs=1e-4)
+    assert after[1] == pytest.approx(before[1], abs=1e-4)
+    camera.reset()
+    assert camera.distance == pytest.approx(9.0)
+
+
+def test_plot3d_objects_theme_and_list_model(app) -> None:
+    plot = Plot3D()
+    mesh = surface_mesh()
+    wire = wireframe_mesh(mesh)
+    assert isinstance(wire, LineMesh)
+    obj = plot.add_mesh(mesh, name="wave")
+    obj.set_wire_mesh(wire)
+    assert isinstance(obj, SceneObject)
+    assert plot.objects.rowCount() == 1
+    assert plot.objects.at(0) is obj
+    assert obj.color.name() == "#1f77b4"
+
+    plot.theme = "ggplot"
+    assert obj.color.name().lower() == "#e24a33"
+    assert plot.background.name().lower() == "#e5e5e5"
+    obj.color = "#123456"
+    plot.theme = "default"
+    assert obj.color.name() == "#123456", "explicit colour wins over theme changes"
+    with pytest.raises(KeyError):
+        plot.set_theme("missing")
+    assert plot.theme == "default"
+
+    wire_role = plot.objects.roleNames()
+    assert b"sceneObject" in wire_role.values()
+    assert plot.objects.remove(obj) is True
+    assert plot.objects.rowCount() == 0
+
+
+def surface_mesh():
+    return regular_surface(
+        lambda x, y: math.sin(x) * math.cos(y),
+        x_range=(-1.0, 1.0),
+        y_range=(-1.0, 1.0),
+        resolution=4,
+    )
+
+
+def test_surface_geometry_infers_triangle_and_line_primitives(app) -> None:
+    mesh = surface_mesh()
+    wire = wireframe_mesh(mesh)
+    triangles = SurfaceGeometry(mesh, two_sided=True)
+    lines = SurfaceGeometry(wire)
+    assert triangles.primitive == "triangles"
+    assert lines.primitive == "lines"
+    assert len(triangles.mesh.qtquick3d_bytes(two_sided=True)[1]) > 0
+    assert len(lines.mesh.qtquick3d_bytes()[1]) == 8 * wire.line_count
+    with pytest.raises(TypeError):
+        SurfaceGeometry("not a mesh")  # type: ignore[arg-type]
+
+
+def test_scene_renderer_adapts_model_axes_and_objects(app) -> None:
+    plot = Plot3D()
+    renderer = SceneRenderer()
+    renderer.plot = plot
+    assert renderer.labels and renderer.gridGeometry.mesh.triangle_count > 0
+
+    mesh = surface_mesh()
+    wire = wireframe_mesh(mesh)
+    obj = plot.add_mesh(mesh, name="surface")
+    obj.set_wire_mesh(wire)
+    assert renderer.renderObjects.rowCount() == 1
+    index = renderer.renderObjects.index(0, 0)
+    roles = {v: k for k, v in renderer.renderObjects.roleNames().items()}
+    assert renderer.renderObjects.data(index, roles[b"sceneObject"]) is obj
+    surface_geometry = renderer.renderObjects.data(index, roles[b"geometry"])
+    wire_geometry = renderer.renderObjects.data(index, roles[b"wireGeometry"])
+    assert surface_geometry.primitive == "triangles"
+    assert wire_geometry.primitive == "lines"
+
+    # Style changes rebuild axes/labels and auto-coloured objects.
+    plot.theme = "dark_background"
+    assert renderer.labels[0]["color"] == "#ffffff"
+    assert obj.color.name() == plot.object_color.name()
+
+    # Panned z hides the z=0 grid and surfaces clipped by the update.
+    plot.camera.target = (0.0, 0.0, -6.0)
+    assert renderer.gridGeometry.mesh.triangle_count == 0
+    plot.camera.target = (0.0, 0.0, 0.0)
+    assert renderer.gridGeometry.mesh.triangle_count > 0
+
+    plot.remove_object(obj)
+    assert renderer.renderObjects.rowCount() == 0
+
+
+def test_plot3d_view_and_widget_render_offscreen(app) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QApplication
+    from qmlmathplot3d import MathPlot3DWidget
+
+    assert isinstance(QApplication.instance(), QApplication)
+    widget = MathPlot3DWidget()
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    widget.resize(360, 260)
+    widget.show()
+    widget.plot.add_mesh(surface_mesh(), name="surface")
+    for _ in range(20):
+        app.processEvents()
+    image = widget._quick.grabFramebuffer()
+    assert not image.isNull()
+    bg = QColor(widget.plot.background)
+    non_bg = 0
+    for y in range(0, image.height(), 4):
+        for x in range(0, image.width(), 4):
+            color = QColor(image.pixel(x, y))
+            if (abs(color.red() - bg.red()) + abs(color.green() - bg.green())
+                    + abs(color.blue() - bg.blue()) > 20):
+                non_bg += 1
+    assert non_bg > 100, "Plot3DView must draw axes/grid/surface offscreen"
+    widget.close()
+
+
+def test_explorer_automatic_camera_rebuild_uses_plot3d_camera(app) -> None:
+    import importlib.util
+    from pathlib import Path
+
+    pytest.importorskip("sympy")
+    path = Path(__file__).resolve().parents[1] / "examples" / "explorer_qtquick.py"
+    spec = importlib.util.spec_from_file_location("explorer_qtquick_mvvm", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    explorer = module.SurfaceExplorer(async_refine=True)
+    explorer.rebuild()
+    initial = explorer.sceneObject.mesh
+    # A direct camera change (as Plot3DView performs) must drive live rebuild + settle.
+    explorer.plot.camera.set_viewport(800, 600)
+    live = explorer.sceneObject.mesh
+    assert live is not None and live is not initial
+    explorer._settle_timer.stop()
+    explorer._settle()
+    assert explorer._builder is not None
+    while explorer._builder is not None:
+        explorer._refine_step()
+    settled = explorer.sceneObject.mesh
+    assert settled is not live

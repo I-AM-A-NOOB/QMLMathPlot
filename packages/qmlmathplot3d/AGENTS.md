@@ -1,7 +1,7 @@
 # AGENTS.md — QMLMathPlot3D
 
 Working notes for agents and contributors. Keep this file current: decisions, traps, and
-"what not to retry" belong here. This is a new project; the renderer is an early prototype.
+"what not to retry" belong here. The package is at 0.2 and follows the MVVM layering below.
 
 ## Identity and relationship to QMLMathPlot
 
@@ -10,9 +10,9 @@ Working notes for agents and contributors. Keep this file current: decisions, tr
   and module naming (`qml3dplot`).
 - Monorepo: this package lives in `packages/qmlmathplot3d/` of the QMLMathPlot repository.
   The 2D package lives in `packages/qmlmathplot/`; shared runtime (QSB baking, shader
-  assembly, generic Qt plumbing) lives in `packages/qmlmathplot-core/` (import
-  `qmlmathplot_core`). **Do not duplicate `qsb.py` or shader assembly in 3D** and do not
-  make 3D depend on the 2D `qmlmathplot` package.
+  assembly, generic Qt plumbing) lives in  `packages/qmlmathplot-core/` (import
+ `qmlmathplot_core`). `qmlmathplot3d` does not use `qmlmathplot-core` (no qsb/shader
+ assembly) and must not depend on the 2D `qmlmathplot` package.
 - It is a **new package**, not a fork of the 2D renderer. Do not copy the 2D renderer,
   camera, QML furniture or API wholesale.
 - QMLMathPlot (2D) remains the working reference for project conventions: explicit
@@ -32,6 +32,34 @@ QMLMathPlot3D is a **mathematical 3D plotter for Qt Quick**, informed by GeoGebr
 
 Non-goals for the first milestone: general-purpose 3D engine, CSG, PBR/lighting showcase,
 full GeoGebra algebra kernel, 2D API compatibility, CPU renderer.
+
+## Layer architecture (0.2, MVVM — keep this boundary)
+
+- **Geometry/maths (Qt-free):** `surface`, `parametric`, `implicit`, `quadrics`, `curves`,
+  `axes`, `meshclip`. `SurfaceMesh` is triangles only; `LineMesh` is segments only (see
+  `SurfaceGeometry` which infers the primitive from the mesh type). Wireframe helpers return
+  `LineMesh`; the old `offset`/`both_sides`/`all_edges` knobs are gone.
+- **Model (QtCore/QtGui only):** `camera.Camera3D` (orbit state, viewport, smooth cursor
+  zoom, `curve_view()`, axis extents), `scene.Plot3D` (camera, `SceneObject` list model,
+  theme/style properties using QMLMathPlot's snake_case and `QColor`), `scene.SceneObject`
+  (mesh, wire mesh, visibility/colour/two-sided/wireframe flags).
+- **View-model (QtQuick3D):** `renderer.SceneRenderer` turns the model into stable
+  `SurfaceGeometry` objects, axes/grid/ticks and labels, and exposes a
+  `renderObjects` list model (`sceneObject`/`geometry`/`wireGeometry` roles) for
+  `Repeater3D`. It listens to `camera.projectionChanged` (not orbit-only changes),
+  `Plot3D.styleChanged` and `objectsChanged`. QML must bind geometry via model roles, not
+  slot-returned QObjects: a QObject returned from a QML slot can lose its C++ lifetime.
+- **View (QML):** `view.register_qml_types()` registers `QmlMathPlot3D 1.0` types and the
+  reusable `qml/Plot3DView.qml` (`View3D`, materials, `qml/wire.vert|frag`, input, labels).
+  The view owns no persistent camera state; pointer/wheel/key input calls `Camera3D` slots.
+  `MathPlot3DWidget` hosts it in a QQuickWidget (create the QQuickWidget before the model
+  so teardown cannot leave bindings pointing at a destroyed plot).
+- **Host:** `examples/explorer_qtquick.py` owns SymPy parsing/classification and adaptive
+  rebuild policy; it injects a `Plot3D` into `Plot3DView` and updates `SceneObject` meshes.
+  No axes/camera/style/geometry objects live on the host anymore.
+- **Public imports:** `qmlmathplot3d/__init__.py` is a lazy map (`import qmlmathplot3d`
+  must not import PySide6 or SymPy). Package metadata has no `qmlmathplot-core` dependency
+  and no unused extras.
 
 ## Technology decisions (initial; revisit after the spike)
 
@@ -254,52 +282,30 @@ appearance follows Matplotlib: one neutral `axis_color`, thin strokes, perpendic
 lower-case `x`/`y`/`z` labels and neutral text colours.  The earlier GGB-style bright tick
 bands along the axes were replaced; the perpendicular marks are centered on the axis and
 short enough that they read as Matplotlib ticks without the old z-fighting bars.
-The explorer uploads axes/ticks/grid as `SurfaceGeometry` objects and projects labels with
-`View3D.mapFrom3DScene` (needs `View3D.camera: <camera>`; returned z is depth, hide when
-<= 0).  Bars use `NoCulling` materials so the thin tubes do not disappear on winding
-mistakes.
-Wireframe: `surface.wireframe_mesh()` emits parameter-grid lines as a `Lines`-primitive
-mesh.  Analytic quadrics use unique quad-grid edges (paired triangles' shared diagonal
-omitted; shared edges deduped).  Adaptive surfaces carry `SurfaceMesh.wire_indices`
-(`AdaptiveSurfaceBuilder.mesh()` records every leaf's ring boundary, including T-junction
-midpoints), but the explorer does NOT draw those leaf boundaries: quadtree cells have
-inconsistent 1/2/4 sizes.  For explicit surfaces the explorer uses GGB's fixed
-parameter-grid rule (`SurfaceParameter.wireFrameStep` = axis tick step for functions):
-line positions are multiples of `camera_axis_layout`'s 1/2/5 `step` (`_wire_step`), and
-`surface.uniform_wireframe_mesh(mesh, x_lines=..., y_lines=...)` slices the currently
-displayed triangles (adaptive or live regular) at those fixed x/y values.  The slice is
-exact piecewise-linear surface geometry (no independent coarse chords, no per-leaf cell
-boundaries), so cells stay uniform while the surface adapts; live/final meshes both use
-the same uniform line positions.  `SurfaceGeometry(primitive="lines")` selects
-`QQuick3DGeometry.PrimitiveType.Lines` and ignores `two_sided`; the explorer passes a
-separate `wire_geometry` (`backendWireGeometry`) and populates it only while
-`wireframeVisible` is on (surface uses uniform slices; analytic implicit quadrics use
-paired-grid `wireframe_mesh`; general Marching-Cubes implicit meshes use
-`implicit_wireframe_mesh(mesh, x_lines=..., y_lines=..., z_lines=...)`, slicing the MC
-mesh with fixed world-coordinate planes at the same uniform axis step so the wireframe is
-a regular coordinate-plane grid rather than the MC triangulation; other modes are empty),
-with `offset=0` and no mirrored copy.  QML
-exposes a `wireframe` checkbox in surface and implicit modes (`wireframeVisible`, default
-false); toggling rebuilds the geometry.  The overlay model uses `wireColor` (= theme text
-colour) at `wireOpacity` 1.0 (the earlier 0.55 alpha made the lines read as dim on
-the surface; Matplotlib's wireframe lines are opaque).  Grid/axis/tick materials use
-`lighting: NoLighting` so the theme's `grid.color` (default `#b0b0b0`, `grid.alpha` 1.0)
-and axis colours render exactly rather than being darkened by PBR lighting.  `wireframe_mesh(..., offset=..., both_sides=True)` remains
-available for explicit overlays but the explorer no longer uses the normal offset/
-mirrored copies.  `Model.depthBias` is only a sort-depth bias (not a polygon offset) and
-does not prevent line z-fighting; the explorer instead renders the wireframe Model with a
-`CustomMaterial` (`examples/wire.vert`/`wire.frag`) that subtracts `depthBias * clip.w`
-from clip-space z before projection (GGB's polygon-offset idea without moving vertices),
-with `depthBias: 0.0000001` (1e-7), unshaded theme colour and
-`SrcAlpha`/`OneMinusSrcAlpha` blending.  Probe with explorer's camera scale
-(near = distance*1e-4, distance 28): coincident front lines red pixels at bias 0 = 4085,
-5e-8 = 4310 (max); hidden wire 0.2 world behind the surface stays hidden through 5e-7
-and only leaks at 1e-6.  The first version used 0.0005, which is huge in NDC with this
-near plane (equivalent to tens of world units at the target): occluded back-side lines
-bled through the surface.  Keep the bias near the depth-buffer precision floor; tiny
-bleed within ~0.01 world of a silhouette is below a pixel.
+`SceneRenderer` turns the model into stable `SurfaceGeometry` objects for axes, ticks and
+the z=0 grid; `Plot3DView.qml` binds them with `PrincipledMaterial { lighting:
+NoLighting }` so theme colours render exactly.  Bars use `NoCulling` so thin tubes do not
+disappear on winding mistakes.  `SceneRenderer.labels` holds projected axis/tick dicts;
+`Plot3DView.qml` maps them with `View3D.mapFrom3DScene` (needs `View3D.camera`; returned z
+is depth, hide when <= 0).
+Wireframe: the geometry helpers return a distinct `LineMesh`; `SurfaceGeometry` infers
+`QQuick3DGeometry.PrimitiveType.Lines` from it and ignores `two_sided`.  Analytic quadrics
+use paired-grid `wireframe_mesh`; explicit surfaces use GGB's fixed axis-step rule
+(`uniform_wireframe_mesh` slices the currently displayed adaptive/regular triangles at
+uniform x/y lines); general Marching-Cubes implicit surfaces use
+`implicit_wireframe_mesh(mesh, x_lines=..., y_lines=..., z_lines=...)`, slicing the MC mesh
+at fixed coordinate planes at the same uniform step so the result is a regular grid instead
+of MC triangulation; parametric surfaces use `wireframe_mesh` (adaptive `wire_indices`).
+The older leaf-boundary, normal-offset, mirrored-copy and `all_edges` variants were removed
+with the 0.2 `LineMesh` API.  `SceneObject.wireframeVisible`/`wireframeOpacity` drive the
+per-object overlay in `Plot3DView`; `SceneRenderer.renderObjects` exposes geometries via
+`Repeater3D` roles.  The wireframe material is `qml/wire.vert`/`wire.frag` with
+`depthBias: 0.0000001` (1e-7), unshaded `wire_color` (= text colour), alpha 1.0 and
+`SrcAlpha`/`OneMinusSrcAlpha`.  Keep the bias near the depth-buffer precision floor (0.0005
+leaked back-side lines through the surface; 5e-8..5e-7 hide a wire 0.2 world behind a
+surface while covering coincident front lines).
 
-`explorer_qtquick.qml` projects all labels in one `axisLabelLayer` binding
+`qml/Plot3DView.qml` projects all labels in one `axisLabelLayer` binding
 (`layoutLabels()`, depends on camera/window size/labels): axis names and the origin are
 placed first, tick labels next, rectangles are clamped fully inside the viewport and
 overlapping tick labels are dropped (axis names/origin are never dropped).  The binding
@@ -327,17 +333,16 @@ surface material/alpha (only 3-D pane colours), so the surface stays a normal li
 material; the QML labels/tick/axis chrome use the mapped font family and weights.  The
 built-in `default` sheet resolves with `grid=True` so the GGB z=0 plane stays visible by
 default; other sheets can hide it via `axes3d.grid`/`axes.grid`.
-`SurfaceExplorer` exposes camelCase style properties (`backgroundColor`, `gridVisible`,
-`gridColor`, `gridStyle`, `axisColor`, `tickColor`, `textColor`, `fontPixelSize`,
-`fontFamily`, `fontWeight`, `labelWeight`, `objectColor`, …), `theme`/`setTheme()`,
-`availableThemes`, and a toolbar picker; changing
-a theme rebuilds axis/tick/label/grid geometry for widths and line style and updates QML
-material colours through `styleChanged`.  `grid_mesh(..., line_style=...)` implements
-Matplotlib's `-`/`--`/`:`/`-.` grid styles using short bar dashes (themes `bmh` and
-`classic` exercise dashed/dotted grids); the style is part of the explorer's layout
-cache key.
-The QML scene has no per-axis X/Y/Z colours anymore: all axes use `axisColor` and all ticks
-`tickColor`.
+`Plot3D` exposes QMLMathPlot-style snake_case style properties (`background` QColor,
+`grid`, `grid_color`, `grid_width`, `grid_alpha`, `grid_style`, `axis_color`, `axis_width`,
+`tick_color`, `tick_width`, `tick_length`, `text_color`, `font_size`, `tick_font_size`,
+`font_family`, `font_weight`, `label_weight`, `line_width`, `color_cycle`), plus
+`theme`/`set_theme()`, `available_themes`, `object_color` and `wire_color`.  A theme switch
+emits `styleChanged`; `SceneRenderer` rebuilds axes/tick/label/grid geometry and updates
+QML material colours; auto-coloured `SceneObject`s follow `object_color`, explicit colours
+win.  `grid_mesh(..., line_style=...)` implements `-`/`--`/`:`/`-.` with short bar dashes.
+The QML scene has no per-axis X/Y/Z colours: all axes use `axis_color` and ticks
+`tick_color`.
 
 Axes/grid/labels and the surface x/y range are **camera-derived**.  GeoGebra's
 `SurfaceParameter.initBorder` treats `GeoFunctionNVar` as borderless: when its parameter
@@ -348,7 +353,7 @@ range, not just where a fixed mesh is clipped.  Our explorer calls
 tick step, samples `z=f(x,y)` over those visible x/y extents (and implicit bounds over
 x/y/z), and rebuilds axes/ticks/grid/labels.  The old `domain ±` control was removed.  Yaw/
 pitch stay user-controlled; there is no camera auto-fit from mesh bounds (it would feed back
-into the visible range).  `SurfaceExplorer.labels` is the QVariant list bound by the QML
+into the visible range).  `SceneRenderer.labels` is the QVariant list bound by the QML
 Repeater.
 
 GeoGebra 3D axis behaviour (`EuclidianView3D.viewChangedOwnDrawables` /
@@ -371,37 +376,29 @@ axis extent/ticks; orbit keeps them and lets the projected labels move.
 
 Camera-aware sampling: `adaptive_surface(..., view=CurveView3D, pixel_tolerance=…)` measures
 screen-space deviation instead of world z error; zooming in refines, zooming out coarsens.
-The explorer debounces camera changes (30 ms) into `SurfaceExplorer.setCamera` and rebuilds
-surfaces/curves with the current orbit view; camera-distance auto-fit is skipped for
-camera-only rebuilds (`fit_camera=False`) so it does not feed back.  The surface slider is
-now "max px err" (default 1.5).
+`Camera3D` owns the camera state and emits `projectionChanged` only when distance,
+target or viewport change; `orientationChanged` covers orbit.  `Plot3DView` forwards
+interaction to camera slots; the explorer host listens to `projectionChanged`, rebuilds a
+24x24 regular preview live and restarts a 30 ms single-shot settle timer.  Settling runs
+full adaptive refinement when `async_refine=True` (`_start_refinement` / 1 ms chunk timer)
+or a synchronous rebuild otherwise.  Rotation keeps the mesh; axes/labels move via QML
+camera bindings.  `SurfaceExplorer.setCamera`/`setView(..., interactive=...)` remain host/
+test helpers that set `Plot3D.camera` under a suspension flag and apply the same policy.
+Parsed Python callables are cached per expression/mode.  The full Python tessellation is
+~17 ms for the default surface after caching `CurveView3D`'s projection basis/focal;
+`implicit_surface` uses flat corner indices and builds tuples only for surface cells
+(~30 ms for the default 25^3 sphere).  Geometry remains CPU-bound, not upload-bound.
 
-Camera event refresh is split: `setCamera(..., interactive=True)` (from a 16 ms repeating
-timer while orbiting/zooming) refreshes axes/grid/labels and, when the zoom changes the
-visible range, a 24x24 regular preview surface (`regular_surface`, ~1.4 ms) so the surface
-visibly follows the wheel.  Rotation keeps the existing mesh; `interactive=False` (30 ms
-after the gesture) rebuilds the full adaptive mesh once.  Full adaptive rebuilds on every
-live tick jittered fast zooms.  Parsed Python callables are cached per expression/mode.  The
-full Python tessellation (~17 ms for the default surface after caching `CurveView3D`'s
-projection basis/focal instead of rebuilding it inside every `project()` call, which was
-~60% of the adaptive-build profile). `implicit_surface` gathers the 8 cube-corner values
-by direct flat indices and builds the corner-index tuple only for surface cells, cutting
-the default 25^3 sphere build from ~43 ms to ~30 ms. The remaining cost is still CPU
-sampling/mesh generation, not QtQuick3D geometry upload.
+## Status at 0.2
 
-## First milestones
-
-1. **Spike (done for QtQuick3D mesh/GPU displacement; adaptive CPU surface done)**: QtQuick3D
-   custom geometry, fixed-grid GPU displacement, offscreen export and dynamic update are
-   validated; CPU adaptive `z=f(x,y)` is implemented; Marching Cubes and 3D curve width
-   remain.
-2. **Core skeleton**: `Plot3D`, `Camera3D`, `Program3D`, `ProgramSource`, one mesh surface
-   pipeline, `PlotView3D`, offscreen export.
-3. **Implicit**: CPU Marching Cubes `F(x,y,z)=0` first; image tests against known
-   spheres/cones; consider raymarch only as a side comparison.
-4. **Curves**: 3D parametric/explicit curves with constant screen width; pan/zoom/reuse.
-5. **Furniture**: 3D axes/grid + projected labels; tick policy; export parity.
-6. **Only then**: transparency, picking, CPU/software, matplotlib adapter, extra surfaces.
+- **Implemented:** QtQuick3D mesh-first rendering; CPU adaptive explicit/parametric
+  surfaces; Marching Cubes implicit surfaces; analytic quadrics, rotated quadrics and
+  planes; 3-D curves and four analytic conics; clipping-cube clipping; fixed-parameter
+  wireframes; Matplotlib theme system; MVVM model (`Plot3D`, `Camera3D`, `SceneObject`),
+  `SceneRenderer` view-model, reusable `Plot3DView`, `MathPlot3DWidget`, and the explorer
+  host. Expression parsing and adaptive rebuild policy stay in the host (SymPy).
+- **Not in scope yet:** offscreen 3D export, picking, CPU/software renderer, transparency,
+  a standalone calculator/Program3D protocol (the model consumes meshes directly).
 
 ## Traps already known from QMLMathPlot (do not re-learn)
 
@@ -497,12 +494,14 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 ## Explorer controls and unbounded zoom
 
 - Left drag orbits; Shift+left or right drag pans (content follows the mouse); wheel zooms
-  anchored at the cursor (matching QMLMathPlot 2D: target and distance ease together via
-  `targetGoal*`); `+`/`-` zoom around the target; arrow keys pan the view; Home/R reset.
+  anchored at the cursor in `Camera3D` (target and distance ease together in its 16 ms
+  timer); `+`/`-` zoom around the target; arrow keys pan the view; Home/R reset.
 - Zoom has no GGB-style 2.5..30 clamp. Extreme zooms intentionally leave the adaptive
   surface undersampled; `clipNear/clipFar` and axis/tick tube radii scale with distance.
-- The pan target is stored in QtQuick3D scene coordinates on the QML side and converted
-  to math z-up coordinates as `(x, y, z) = (X, -Z, Y)` in `SurfaceExplorer.setView`.
+- The pan target is stored in mathematical z-up coordinates on `Camera3D.target`; the
+  QtQuick3D scene mapping `(X,Y,Z) = (x,z,-y)` is provided by `Camera3D.scene_eye` /
+  `scene_target`. The explorer's `setView` test helper accepts the old scene-space triple
+  `(X,Y,Z)` and converts it, while `Camera3D.set_view` takes math `(x,y,z)`.
 - Axis/grid/labels and surface sampling ranges follow the pan target; the analytic
   ellipsoid stays world-fixed (only its camera target moves).
 

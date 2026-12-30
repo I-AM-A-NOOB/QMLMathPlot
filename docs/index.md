@@ -4,6 +4,9 @@ QMLMathPlot is an embeddable function plotter for Qt Quick and QtWidgets. The ca
 infinite and camera-driven: a `Plot` owns a `Camera` (where you look) and a list of `Curve`s
 (what is drawn), and `PlotView` is the QML item that draws them.
 
+The companion 3-D package (`packages/qmlmathplot3d`, QMLMathPlot3D 0.2) follows the same
+MVVM layering; see [QMLMathPlot3D API](3d-api.md).
+
 ## Start here
 
 | I want to… | Read |

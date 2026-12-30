@@ -1,7 +1,7 @@
 [project]
 name = "qmlmathplot3d"
-version = "0.1.0"
-description = "3D mathematical plotting for Qt Quick (RHI, implicit surfaces, curves)"
+version = "0.2.0"
+description = "3D mathematical plotting for Qt Quick (MVVM model, adaptive meshes, implicit surfaces)"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE", "LICENSES/EUPL-1.2.txt", "THIRD_PARTY_NOTICES.md"]
@@ -10,14 +10,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "qmlmathplot-core>=0.1.0",
     "PySide6>=6.12",
 ]
-[project.optional-dependencies]
-calc = ["sympy>=1.14"]
-matplotlib = ["matplotlib>=3.8"]
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
-[tool.uv.sources]
-qmlmathplot-core = { workspace = true }

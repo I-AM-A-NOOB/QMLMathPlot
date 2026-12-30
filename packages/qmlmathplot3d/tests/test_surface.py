@@ -171,29 +171,6 @@ def test_adaptive_wireframe_uses_cell_boundaries_without_fan_spokes() -> None:
     assert len(pairs) < len(edges)
 
 
-def test_all_edges_wireframe_keeps_unique_marching_cube_edges() -> None:
-    from qmlmathplot3d import SurfaceMesh, wireframe_mesh
-
-    # Two triangles sharing one edge: paired mode merges them into a quad outline,
-    # all_edges keeps the shared internal edge too.
-    mesh = SurfaceMesh(
-        ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)),
-        ((0.0, 0.0, 1.0),) * 4,
-        (0, 1, 2, 0, 2, 3),
-        (0.0, 0.0, 0.0),
-        (1.0, 1.0, 0.0),
-    )
-    paired = wireframe_mesh(mesh)
-    all_edges = wireframe_mesh(mesh, all_edges=True)
-    assert paired.line_count == 4
-    assert all_edges.line_count == 5
-    pairs = {
-        tuple(sorted(all_edges.indices[i:i + 2]))
-        for i in range(0, len(all_edges.indices), 2)
-    }
-    assert pairs == {(0, 1), (1, 2), (2, 3), (0, 3), (0, 2)}
-
-
 def test_uniform_wireframe_slices_the_adaptive_mesh_at_fixed_lines() -> None:
     from qmlmathplot3d import uniform_wireframe_mesh
 
