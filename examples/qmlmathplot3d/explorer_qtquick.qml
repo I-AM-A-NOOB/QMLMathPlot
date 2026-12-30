@@ -64,7 +64,7 @@ ApplicationWindow {
                 + " · build " + explorer.buildMs.toFixed(1) + " ms"
                 + " · range ±" + explorer.plot.camera.range.toFixed(2)
                 + "  (left drag orbit · shift/right drag pan · wheel/+- zoom"
-                + " · arrows pan · Home/R reset)";
+                + " · arrows orbit · shift+arrows pan · Home/R reset)";
     }
 
     function draw() {
@@ -320,6 +320,7 @@ ApplicationWindow {
             wrapMode: TextEdit.Wrap
             text: "Event log:\n"
                   + "· drag over the view = orbit, wheel = zoom at cursor\n"
+                  + "· keyboard: arrows orbit, shift+arrows pan, =/- zoom, Home/R reset\n"
                   + "· surface mode: max px err = screen-space error vs the centre-fan triangles\n"
                   + "· surface mode: max depth = quadtree refinement limit\n"
                   + "· implicit mode: F(x,y,z)=0 marching cubes / analytic quadrics\n"

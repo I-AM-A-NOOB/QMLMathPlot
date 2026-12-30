@@ -69,6 +69,7 @@ fov), `viewChanged` (all). Geometry rebuilds bind to `projectionChanged`; orbit 
 orientation and never triggers surface rebuilds.
 
 Slots: `set_viewport(w, h)`, `orbit_by(dx, dy)`, `pan_pixels(dx, dy)`, `pan_view(dx, dy)`,
+`animate_orbit(yaw_delta, pitch_delta)`, `animate_pan_pixels(dx, dy)`,
 `zoom_by(factor, anchor_u=0.5, anchor_v=0.5)`, `zoom_wheel(angle_delta, u, v)`,
 `stop_animation()`, `reset()`, `set_view(yaw, pitch, distance, tx, ty, tz)`.
 
@@ -133,7 +134,9 @@ Plot3DView { plot: myPlot; anchors.fill: parent }
 ```
 
 Input is forwarded to `Camera3D`: left drag orbits, right/shift drag pans, wheel zooms at
-the cursor, arrow keys pan, `+`/`-` zoom, `Home`/`R` reset. Label layout is view-layer
+the cursor; arrow keys smoothly orbit, Shift+arrows pan like right-drag, `=`/`-` zoom,
+and `Home`/`R` reset. Held keys use a 16 ms timer integrated by elapsed time (a tap is one
+eased step, holding repeats continuously). Label layout is view-layer
 concern: it projects `renderer.labels` with `View3D.mapFrom3DScene`, offsets along the
 projected axis normal, clamps inside the viewport and drops overlapping tick labels.
 Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias `1e-7`.

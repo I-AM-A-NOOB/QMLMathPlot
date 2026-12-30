@@ -148,7 +148,9 @@ def test_camera_interaction_slots_are_exposed_to_qml(app: QApplication) -> None:
         for signature in (
             "stop_animation()",
             "orbit_by(double,double)",
+            "animate_orbit(double,double)",
             "pan_pixels(double,double)",
+            "animate_pan_pixels(double,double)",
             "pan_view(double,double)",
             "zoom_by(double)",
             "zoom_by(double,double,double)",
@@ -287,35 +289,187 @@ def test_wheel_pixel_delta_is_supported(app: QApplication) -> None:
         _close(widget, app)
 
 
-def test_keyboard_pans_zooms_and_resets(app: QApplication) -> None:
+def test_keyboard_orbits_zooms_and_resets(app: QApplication) -> None:
     widget, quick = _shown_widget(app)
     camera = widget.camera
     try:
         _focus(quick)
         QTest.keyClick(quick, Qt.Key.Key_Right)
-        for _ in range(4):
-            QApplication.processEvents()
-        assert _target(camera) != pytest.approx((0.0, 0.0, 0.0))
+        _wait_stopped(camera)
+        assert camera.yaw == pytest.approx(18.0)
+        assert camera.pitch == pytest.approx(24.0)
+        assert _target(camera) == pytest.approx((0.0, 0.0, 0.0))
+
+        QTest.keyClick(quick, Qt.Key.Key_Up)
+        _wait_stopped(camera)
+        assert camera.pitch == pytest.approx(14.0)
+        QTest.keyClick(quick, Qt.Key.Key_Down)
+        _wait_stopped(camera)
+        assert camera.pitch == pytest.approx(24.0)
+        QTest.keyClick(quick, Qt.Key.Key_Left)
+        _wait_stopped(camera)
+        assert camera.yaw == pytest.approx(28.0)
 
         QTest.keyClick(quick, Qt.Key.Key_Home)
         for _ in range(4):
             QApplication.processEvents()
-        assert _target(camera) == pytest.approx((0.0, 0.0, 0.0))
         assert (camera.yaw, camera.pitch, camera.distance) == pytest.approx((28.0, 24.0, 9.0))
 
         QTest.keyClick(quick, Qt.Key.Key_Equal)
         _wait_stopped(camera)
-        assert camera.distance == pytest.approx(9.0 * 0.8)
+        assert camera.distance == pytest.approx(9.0 * 0.9)
         assert _target(camera) == pytest.approx((0.0, 0.0, 0.0))
 
         QTest.keyClick(quick, Qt.Key.Key_Minus)
         _wait_stopped(camera)
-        assert camera.distance == pytest.approx(9.0 * 0.8 * 1.25)
+        assert camera.distance == pytest.approx(9.0)
 
         QTest.keyClick(quick, Qt.Key.Key_R)
         for _ in range(4):
             QApplication.processEvents()
         assert camera.distance == pytest.approx(9.0)
+    finally:
+        _close(widget, app)
+
+
+def test_focusing_the_widget_enables_the_keyboard(app: QApplication) -> None:
+    widget = MathPlot3DWidget()
+    widget.resize(600, 420)
+    widget.show()
+    assert QTest.qWaitForWindowExposed(widget), "no usable display/GPU scenegraph"
+    QTest.qWait(30)
+    quick = widget._quick
+    camera = widget.camera
+    try:
+        widget.setFocus()
+        QTest.qWait(30)
+        QApplication.processEvents()
+        assert quick.rootObject().property("activeFocus"), \
+            "MathPlot3DWidget.setFocus did not reach the QML view"
+        before_yaw = camera.yaw
+        QTest.keyClick(quick, Qt.Key.Key_Right)
+        _wait_stopped(camera)
+        assert camera.yaw == pytest.approx(before_yaw - 10.0)
+    finally:
+        _close(widget, app)
+
+
+def test_held_arrow_rotates_continuously_without_os_repeat_delay(
+    app: QApplication,
+) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        _focus(quick)
+        start_yaw = camera.yaw
+        QTest.keyPress(quick, Qt.Key.Key_Right)
+        QTest.qWait(300)
+        held_yaw = camera.yaw
+        QTest.keyRelease(quick, Qt.Key.Key_Right)
+        _wait_stopped(camera)
+        settled_yaw = camera.yaw
+        QTest.qWait(120)
+        QApplication.processEvents()
+        assert held_yaw < start_yaw - 20.0, "holding Right did not keep orbiting"
+        assert camera.yaw == pytest.approx(settled_yaw, abs=1e-9), \
+            "the view kept orbiting after key release"
+    finally:
+        _close(widget, app)
+
+
+def test_shift_arrows_pan_like_right_button_drag(app: QApplication) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        _focus(quick)
+        camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+        before = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert before is not None
+
+        QTest.keyClick(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        _wait_stopped(camera)
+        after = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert after is not None
+        assert after[0] == pytest.approx(before[0] + 0.1 * quick.width(), abs=1.5)
+        assert after[1] == pytest.approx(before[1], abs=1.5)
+
+        camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+        before = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert before is not None
+        QTest.keyClick(quick, Qt.Key.Key_Up, Qt.KeyboardModifier.ShiftModifier)
+        _wait_stopped(camera)
+        after = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert after is not None
+        assert after[0] == pytest.approx(before[0], abs=1.5)
+        assert after[1] == pytest.approx(before[1] - 0.1 * quick.height(), abs=1.5)
+    finally:
+        _close(widget, app)
+
+
+def test_held_shift_arrows_pan_diagonally(app: QApplication) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        _focus(quick)
+        camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+        before = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert before is not None
+        step_x = 0.1 * quick.width()
+        step_y = 0.1 * quick.height()
+        QTest.keyPress(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        QTest.keyPress(quick, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+        QTest.qWait(250)
+        QTest.keyRelease(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        QTest.keyRelease(quick, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+        _wait_stopped(camera)
+        after = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert after is not None
+        assert after[0] > before[0] + 1.5 * step_x
+        assert after[1] > before[1] + 1.5 * step_y
+    finally:
+        _close(widget, app)
+
+
+def test_releasing_one_of_two_opposite_keys_resumes_panning(
+    app: QApplication,
+) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        _focus(quick)
+        camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
+        step = 0.1 * quick.width()
+        QTest.keyPress(quick, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+        QTest.keyPress(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        QTest.qWait(100)
+        before_release = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert before_release is not None
+        QTest.keyRelease(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        QTest.qWait(250)
+        QTest.keyRelease(quick, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+        _wait_stopped(camera)
+        after = camera.curve_view().project((0.0, 0.0, 0.0))
+        assert after is not None
+        assert after[0] < before_release[0] - step, \
+            "releasing the opposite key did not resume the held pan"
+    finally:
+        _close(widget, app)
+
+
+def test_held_zoom_key_keeps_zooming(app: QApplication) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        _focus(quick)
+        QTest.keyPress(quick, Qt.Key.Key_Equal)
+        QTest.qWait(300)
+        QTest.keyRelease(quick, Qt.Key.Key_Equal)
+        _wait_stopped(camera)
+        assert camera.distance < 9.0 * 0.9 ** 2
+        settled = camera.distance
+        QTest.qWait(120)
+        QApplication.processEvents()
+        assert camera.distance == pytest.approx(settled, abs=1e-9)
     finally:
         _close(widget, app)
 
@@ -350,6 +504,15 @@ def test_interactions_emit_no_qml_warnings(app: QApplication) -> None:
         _drag(quick, delta=QPoint(20, 10))
         _drag(quick, button=Qt.MouseButton.RightButton, delta=QPoint(20, 0))
         _wheel(quick, quick.width() / 2, quick.height() / 2, angle=120)
+        _wait_stopped(camera)
+        _focus(quick)
+        QTest.keyClick(quick, Qt.Key.Key_Right)
+        _wait_stopped(camera)
+        QTest.keyClick(quick, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        _wait_stopped(camera)
+        QTest.keyClick(quick, Qt.Key.Key_Equal)
+        _wait_stopped(camera)
+        QTest.keyClick(quick, Qt.Key.Key_Minus)
         _wait_stopped(camera)
         QTest.keyClick(quick, Qt.Key.Key_Home)
         for _ in range(4):

@@ -36,8 +36,9 @@ plot.theme = "ggplot"          # any bundled Matplotlib style sheet
 
 `Plot3D` owns a `Camera3D` and an `objects` list model. `Camera3D` exposes `yaw`, `pitch`,
 `distance`, `math`-coordinate `target`, viewport, scene-space `scene_eye`/`scene_target`,
-and the interaction slots used by the view (`orbit_by`, `pan_pixels`, `pan_view`,
-`zoom_by`, `zoom_wheel`, `reset`). All style knobs (`background`, `grid`, `grid_color`,
+and the interaction slots used by the view (`orbit_by`, `animate_orbit`, `pan_pixels`,
+`animate_pan_pixels`, `pan_view`, `zoom_by`, `zoom_wheel`, `reset`). All style knobs
+(`background`, `grid`, `grid_color`,
 `axis_color`, `text_color`, `font_family`, `font_weight`, …) live on `Plot3D` and are shared
 with `qmlmathplot3d.themes`.
 

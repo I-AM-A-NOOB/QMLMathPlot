@@ -495,7 +495,11 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 
 - Left drag orbits; Shift+left or right drag pans (content follows the mouse); wheel zooms
   anchored at the cursor in `Camera3D` (target and distance ease together in its 16 ms
-  timer); `+`/`-` zoom around the target; arrow keys pan the view; Home/R reset.
+  timer); `=`/`-` zoom around the target; arrow keys smoothly orbit the view and
+  Shift+arrows pan like right-drag (content follows the cursor); Home/R reset. Held keys
+  use a 16 ms view timer integrated by elapsed time (one eased step on tap, continuous
+  while held, diagonal-normalized, opposite keys cancel); camera goals for yaw/pitch,
+  target and distance share the same animation timer.
 - Zoom has no GGB-style 2.5..30 clamp. Extreme zooms intentionally leave the adaptive
   surface undersampled; `clipNear/clipFar` and axis/tick tube radii scale with distance.
 - The pan target is stored in mathematical z-up coordinates on `Camera3D.target`; the

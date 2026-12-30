@@ -182,6 +182,45 @@ def test_keyboard_pan_moves_the_target_along_screen_right_and_up(app) -> None:
     )
 
 
+def test_camera_keyboard_orbit_and_pan_are_animated(app) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(28.0, 24.0, 9.0, 0.0, 0.0, 0.0)
+    orientation: list[int] = []
+    projection: list[int] = []
+    camera.orientationChanged.connect(lambda: orientation.append(1))
+    camera.projectionChanged.connect(lambda: projection.append(1))
+
+    camera.animate_orbit(10.0, -5.0)
+    assert camera.yaw == pytest.approx(28.0)
+    assert camera.pitch == pytest.approx(24.0)
+    assert camera._zoom_timer.isActive()
+    for _ in range(300):
+        camera._animate_step()
+        if not camera._zoom_timer.isActive():
+            break
+    assert camera.yaw == pytest.approx(38.0)
+    assert camera.pitch == pytest.approx(19.0)
+    assert orientation and not projection
+
+    orientation.clear()
+    camera.animate_pan_pixels(60.0, 30.0)
+    target_before = camera.target
+    assert (target_before.x(), target_before.y(), target_before.z()) == pytest.approx(
+        (0.0, 0.0, 0.0)
+    )
+    for _ in range(300):
+        camera._animate_step()
+        if not camera._zoom_timer.isActive():
+            break
+    target_after = camera.target
+    assert (target_after.x(), target_after.y(), target_after.z()) != pytest.approx(
+        (0.0, 0.0, 0.0)
+    )
+    assert projection and not orientation
+
+
 def test_plot3d_objects_theme_and_list_model(app) -> None:
     plot = Plot3D()
     mesh = surface_mesh()

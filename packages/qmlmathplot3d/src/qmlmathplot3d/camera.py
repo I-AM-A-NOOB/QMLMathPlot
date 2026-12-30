@@ -36,8 +36,10 @@ class Camera3D(QObject):
     """Orbit camera for the mathematical (z-up) 3-D scene.
 
     The camera state is independent of the view; the QML ``Plot3DView`` calls the
-    interaction slots (``orbit_by``, ``pan_pixels``, ``pan_view``, ``zoom_by``,
-    ``zoom_wheel``, ``reset``) and reports its size through ``set_viewport``.
+    interaction slots (``orbit_by``, ``animate_orbit``, ``pan_pixels``,
+    ``animate_pan_pixels``, ``pan_view``, ``zoom_by``, ``zoom_wheel``, ``reset``) and
+    reports its size through ``set_viewport``.  Keyboard tap/held steps update animation
+    goals (orientation, target and distance) on the same 16 ms timer.
     """
 
     viewChanged = Signal()
@@ -56,6 +58,8 @@ class Camera3D(QObject):
         self._home_distance = HOME_DISTANCE
         self._goal_distance = self._distance
         self._goal_target = QVector3D(self._target)
+        self._goal_yaw = self._yaw
+        self._goal_pitch = self._pitch
         self._zoom_timer = QTimer(self)
         self._zoom_timer.setInterval(16)
         self._zoom_timer.timeout.connect(self._animate_step)
@@ -71,6 +75,7 @@ class Camera3D(QObject):
         if yaw == self._yaw:
             return
         self._yaw = yaw
+        self._goal_yaw = yaw
         self.orientationChanged.emit()
         self.viewChanged.emit()
 
@@ -84,6 +89,7 @@ class Camera3D(QObject):
         if not math.isfinite(pitch) or pitch == self._pitch:
             return
         self._pitch = pitch
+        self._goal_pitch = pitch
         self.orientationChanged.emit()
         self.viewChanged.emit()
 
@@ -236,6 +242,7 @@ class Camera3D(QObject):
         pitch = max(-_PITCH_LIMIT, min(_PITCH_LIMIT, self._pitch + float(dy) * 0.25))
         changed = yaw != self._yaw or pitch != self._pitch
         self._yaw, self._pitch = yaw, pitch
+        self._goal_yaw, self._goal_pitch = yaw, pitch
         if changed:
             self.orientationChanged.emit()
             self.viewChanged.emit()
@@ -285,6 +292,60 @@ class Camera3D(QObject):
         self.stop_animation()
         self._apply_pan(self._pan_vector(float(dx), float(dy), False))
 
+    @Slot(float, float)
+    def animate_orbit(self, yaw_delta: float, pitch_delta: float) -> None:
+        """Smoothly rotate the view by degrees (keyboard orbit)."""
+        dyaw = float(yaw_delta)
+        dpitch = float(pitch_delta)
+        if not math.isfinite(dyaw) or not math.isfinite(dpitch):
+            return
+        self._goal_yaw += dyaw
+        self._goal_pitch = max(
+            -_PITCH_LIMIT, min(_PITCH_LIMIT, self._goal_pitch + dpitch)
+        )
+        self._start_animation()
+
+    @Slot(float, float)
+    def animate_pan_pixels(self, dx: float, dy: float) -> None:
+        """Smoothly pan the scene as if grabbed by a pointer drag (keyboard pan)."""
+        dx = float(dx)
+        dy = float(dy)
+        if not math.isfinite(dx) or not math.isfinite(dy) or (dx == 0.0 and dy == 0.0):
+            return
+        base = QVector3D(self._goal_target if self._zoom_timer.isActive() else self._target)
+        delta = self._pan_vector(dx, dy, True)
+        self._goal_target = QVector3D(
+            base.x() + delta.x(),
+            base.y() + delta.y(),
+            base.z() + delta.z(),
+        )
+        self._start_animation()
+
+    def _start_animation(self) -> None:
+        if QCoreApplication.instance() is None:
+            self._apply_goal()
+        elif not self._zoom_timer.isActive():
+            self._zoom_timer.start()
+
+    def _apply_goal(self) -> None:
+        orientation_changed = (
+            self._goal_yaw != self._yaw or self._goal_pitch != self._pitch
+        )
+        projection_changed = (
+            self._goal_distance != self._distance or self._goal_target != self._target
+        )
+        if not orientation_changed and not projection_changed:
+            return
+        self._yaw = self._goal_yaw
+        self._pitch = self._goal_pitch
+        self._distance = self._goal_distance
+        self._target = QVector3D(self._goal_target)
+        if orientation_changed:
+            self.orientationChanged.emit()
+        if projection_changed:
+            self.projectionChanged.emit()
+        self.viewChanged.emit()
+
     def _zoom_goal(self, factor: float, anchor_u: float, anchor_v: float) -> None:
         if not math.isfinite(factor) or factor <= 0.0:
             return
@@ -311,14 +372,7 @@ class Camera3D(QObject):
             base_target.y() + shift * oy,
             base_target.z() + shift * oz,
         )
-        if QCoreApplication.instance() is None:
-            self._distance = self._goal_distance
-            self._target = QVector3D(self._goal_target)
-            self.projectionChanged.emit()
-            self.viewChanged.emit()
-            return
-        if not self._zoom_timer.isActive():
-            self._zoom_timer.start()
+        self._start_animation()
 
     @Slot(float)
     @Slot(float, float, float)
@@ -338,6 +392,8 @@ class Camera3D(QObject):
             self._zoom_timer.stop()
         self._goal_distance = self._distance
         self._goal_target = QVector3D(self._target)
+        self._goal_yaw = self._yaw
+        self._goal_pitch = self._pitch
 
     @Slot()
     def stop_animation(self) -> None:
@@ -361,16 +417,33 @@ class Camera3D(QObject):
                 self._target.y() + dy * 0.28,
                 self._target.z() + dz * 0.28,
             )
-        changed = new_distance != self._distance or new_target != self._target
-        if changed:
+        d_yaw = self._goal_yaw - self._yaw
+        new_yaw = self._goal_yaw if abs(d_yaw) < 0.002 else self._yaw + d_yaw * 0.28
+        d_pitch = self._goal_pitch - self._pitch
+        if abs(d_pitch) < 0.002:
+            new_pitch = self._goal_pitch
+        else:
+            new_pitch = self._pitch + d_pitch * 0.28
+        orientation_changed = new_yaw != self._yaw or new_pitch != self._pitch
+        projection_changed = new_distance != self._distance or new_target != self._target
+        if orientation_changed:
+            self._yaw = new_yaw
+            self._pitch = new_pitch
+        if projection_changed:
             self._distance = new_distance
             self._target = new_target
-            self.projectionChanged.emit()
+        if orientation_changed or projection_changed:
+            if orientation_changed:
+                self.orientationChanged.emit()
+            if projection_changed:
+                self.projectionChanged.emit()
             self.viewChanged.emit()
         if (abs(self._goal_distance - self._distance) <= 1e-6
                 and abs(self._goal_target.x() - self._target.x()) <= 1e-7
                 and abs(self._goal_target.y() - self._target.y()) <= 1e-7
-                and abs(self._goal_target.z() - self._target.z()) <= 1e-7):
+                and abs(self._goal_target.z() - self._target.z()) <= 1e-7
+                and abs(self._goal_yaw - self._yaw) <= 1e-6
+                and abs(self._goal_pitch - self._pitch) <= 1e-6):
             self._stop_timer()
 
     # ----------------------------------------------------------------- home
@@ -394,6 +467,8 @@ class Camera3D(QObject):
         self._target = QVector3D(0.0, 0.0, 0.0)
         self._goal_distance = self._distance
         self._goal_target = QVector3D(0.0, 0.0, 0.0)
+        self._goal_yaw = self._yaw
+        self._goal_pitch = self._pitch
         self.orientationChanged.emit()
         self.projectionChanged.emit()
         self.viewChanged.emit()
@@ -409,6 +484,8 @@ class Camera3D(QObject):
         self._target = QVector3D(float(target_x), float(target_y), float(target_z))
         self._goal_distance = self._distance
         self._goal_target = QVector3D(self._target)
+        self._goal_yaw = self._yaw
+        self._goal_pitch = self._pitch
         self.orientationChanged.emit()
         self.projectionChanged.emit()
         self.viewChanged.emit()

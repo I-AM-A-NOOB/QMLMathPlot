@@ -14,23 +14,177 @@ Item {
     clip: true
     focus: true
     activeFocusOnTab: true
+
+    // Unlike OS key auto-repeat (which starts after a short delay and then repeats in
+    // bursts), the held-key timer integrates by elapsed time so a tap has one eased step
+    // and holding a key moves continuously.
+    property var _heldKeys: ({})
+    property var _keyCommands: ({})
+    property real _lastTickMs: 0
+    property real _keyOrbitStep: 10.0
+    property real _keyPanStep: 0.1
+    property real _keyZoomStep: 0.9
+    property int _keyRepeatInterval: 100
+
     Keys.onPressed: function(event) {
-        var panStep = 40.0;
-        if (event.key === Qt.Key_Left) {
-            root._camera().pan_view(-panStep, 0); event.accepted = true;
-        } else if (event.key === Qt.Key_Right) {
-            root._camera().pan_view(panStep, 0); event.accepted = true;
-        } else if (event.key === Qt.Key_Up) {
-            root._camera().pan_view(0, panStep); event.accepted = true;
-        } else if (event.key === Qt.Key_Down) {
-            root._camera().pan_view(0, -panStep); event.accepted = true;
-        } else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
-            root._camera().zoom_by(0.8, 0.5, 0.5); event.accepted = true;
-        } else if (event.key === Qt.Key_Minus || event.key === Qt.Key_Underscore) {
-            root._camera().zoom_by(1.25, 0.5, 0.5); event.accepted = true;
-        } else if (event.key === Qt.Key_Home || event.key === Qt.Key_R) {
-            root._camera().reset(); event.accepted = true;
+        var command = root._commandFor(event);
+        if (command === "")
+            return;
+        event.accepted = true;
+        if (event.isAutoRepeat)
+            return;
+        if (command === "reset") {
+            root._clearHeldKeys();
+            root._camera().reset();
+            return;
         }
+        root._keyCommands[event.key] = command;
+        root._heldKeys[command] = (root._heldKeys[command] || 0) + 1;
+        root._ensureKeyTimer();
+        root._keyStep(command, 1.0);
+    }
+    Keys.onReleased: function(event) {
+        var command = root._keyCommands[event.key];
+        if (command === undefined)
+            return;
+        event.accepted = true;
+        if (event.isAutoRepeat)
+            return;
+        delete root._keyCommands[event.key];
+        var count = (root._heldKeys[command] || 0) - 1;
+        if (count > 0)
+            root._heldKeys[command] = count;
+        else
+            delete root._heldKeys[command];
+        if (Object.keys(root._keyCommands).length === 0)
+            keyTimer.stop();
+    }
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            root._clearHeldKeys();
+    }
+
+    Timer {
+        id: keyTimer
+        interval: 16
+        repeat: true
+        onTriggered: root._keyTick()
+    }
+
+    function _commandFor(event) {
+        var shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+        if (event.key === Qt.Key_Left)
+            return shift ? "panLeft" : "rotateLeft";
+        if (event.key === Qt.Key_Right)
+            return shift ? "panRight" : "rotateRight";
+        if (event.key === Qt.Key_Up)
+            return shift ? "panUp" : "rotateUp";
+        if (event.key === Qt.Key_Down)
+            return shift ? "panDown" : "rotateDown";
+        if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)
+            return "zoomIn";
+        if (event.key === Qt.Key_Minus || event.key === Qt.Key_Underscore)
+            return "zoomOut";
+        if (event.key === Qt.Key_Home || event.key === Qt.Key_R)
+            return "reset";
+        return "";
+    }
+
+    function _clearHeldKeys() {
+        root._heldKeys = ({});
+        root._keyCommands = ({});
+        keyTimer.stop();
+    }
+
+    function _ensureKeyTimer() {
+        if (!keyTimer.running) {
+            root._lastTickMs = Date.now();
+            keyTimer.start();
+        }
+    }
+
+    function _keyStep(command, fraction) {
+        var camera = root._camera();
+        if (command === "rotateLeft")
+            camera.animate_orbit(root._keyOrbitStep * fraction, 0);
+        else if (command === "rotateRight")
+            camera.animate_orbit(-root._keyOrbitStep * fraction, 0);
+        else if (command === "rotateUp")
+            camera.animate_orbit(0, -root._keyOrbitStep * fraction);
+        else if (command === "rotateDown")
+            camera.animate_orbit(0, root._keyOrbitStep * fraction);
+        else if (command === "panLeft")
+            camera.animate_pan_pixels(-root._keyPanStep * root.width * fraction, 0);
+        else if (command === "panRight")
+            camera.animate_pan_pixels(root._keyPanStep * root.width * fraction, 0);
+        else if (command === "panUp")
+            camera.animate_pan_pixels(0, -root._keyPanStep * root.height * fraction);
+        else if (command === "panDown")
+            camera.animate_pan_pixels(0, root._keyPanStep * root.height * fraction);
+        else if (command === "zoomIn")
+            camera.zoom_by(Math.pow(root._keyZoomStep, fraction), 0.5, 0.5);
+        else if (command === "zoomOut")
+            camera.zoom_by(Math.pow(root._keyZoomStep, -fraction), 0.5, 0.5);
+    }
+
+    function _keyTick() {
+        if (Object.keys(root._keyCommands).length === 0) {
+            keyTimer.stop();
+            return;
+        }
+        var now = Date.now();
+        var dt = Math.min(100, Math.max(0, now - root._lastTickMs));
+        root._lastTickMs = now;
+        if (dt <= 0)
+            return;
+        var camera = root._camera();
+        var fraction = dt / root._keyRepeatInterval;
+
+        var yaw = 0;
+        var pitch = 0;
+        if (root._heldKeys.rotateLeft)
+            yaw += 1;
+        if (root._heldKeys.rotateRight)
+            yaw -= 1;
+        if (root._heldKeys.rotateUp)
+            pitch -= 1;
+        if (root._heldKeys.rotateDown)
+            pitch += 1;
+        if (yaw !== 0 && pitch !== 0) {
+            yaw *= Math.SQRT1_2;
+            pitch *= Math.SQRT1_2;
+        }
+        if (yaw !== 0 || pitch !== 0) {
+            camera.animate_orbit(yaw * root._keyOrbitStep * fraction,
+                                 pitch * root._keyOrbitStep * fraction);
+        }
+
+        var dx = 0;
+        var dy = 0;
+        if (root._heldKeys.panLeft)
+            dx -= 1;
+        if (root._heldKeys.panRight)
+            dx += 1;
+        if (root._heldKeys.panUp)
+            dy -= 1;
+        if (root._heldKeys.panDown)
+            dy += 1;
+        if (dx !== 0 && dy !== 0) {
+            dx *= Math.SQRT1_2;
+            dy *= Math.SQRT1_2;
+        }
+        if (dx !== 0 || dy !== 0) {
+            camera.animate_pan_pixels(dx * root._keyPanStep * root.width * fraction,
+                                      dy * root._keyPanStep * root.height * fraction);
+        }
+
+        var zoom = 0;
+        if (root._heldKeys.zoomIn)
+            zoom += 1;
+        if (root._heldKeys.zoomOut)
+            zoom -= 1;
+        if (zoom !== 0)
+            camera.zoom_by(Math.pow(root._keyZoomStep, zoom * fraction), 0.5, 0.5);
     }
 
     property Plot3D plot: defaultPlot
@@ -198,6 +352,7 @@ Item {
 
         onPressed: function(mouse) {
             root.forceActiveFocus();
+            root._clearHeldKeys();
             root._camera().stop_animation();
             lastX = mouse.x;
             lastY = mouse.y;
