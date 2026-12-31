@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import importlib.util
 import math
-import time
 from pathlib import Path
 
 import pytest
@@ -101,27 +100,27 @@ def test_implicit_live_preview_is_capped_then_refined() -> None:
     assert refined is not preview and refined.triangle_count > preview.triangle_count
 
 
-def test_live_projection_rebuild_is_throttled_but_settle_refines(app) -> None:
+def test_each_projection_update_rebuilds_live_preview_before_settle(app) -> None:
     module = _explorer_module()
     explorer = _explorer(module)
     explorer.rebuild()
     initial = _mesh(explorer)
     assert initial is not None
 
-    explorer._last_live_mesh = time.perf_counter()
-    explorer.plot.camera.set_viewport(800, 600)
-    assert _mesh(explorer) is initial
+    explorer.plot.camera.set_view(28.0, 24.0, 8.0, 0.0, 0.0, 0.0)
+    live_one = _mesh(explorer)
+    assert live_one is not initial
     assert explorer._needs_refine
     assert explorer._settle_timer.isActive()
+
+    explorer.plot.camera.set_view(28.0, 24.0, 7.0, 0.1, 0.0, 0.0)
+    live_two = _mesh(explorer)
+    assert live_two is not live_one
 
     explorer._settle_timer.stop()
     explorer._settle()
     settled = _mesh(explorer)
-    assert settled is not initial
-    assert explorer._last_live_mesh == 0.0
-
-    explorer.plot.camera.set_viewport(900, 700)
-    assert _mesh(explorer) is not settled
+    assert settled is not live_two
 
 
 def test_curve_demo_range_is_bounded_by_the_declared_window() -> None:

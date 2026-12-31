@@ -52,8 +52,6 @@ from qmlmathplot3d import (
     wireframe_mesh,
 )
 
-_LIVE_REBUILD_INTERVAL = 1.0 / 30.0
-
 
 def _uniform_parameter_lines(lo: float, hi: float, step: float) -> tuple[float, ...]:
     """Uniform wireframe lines aligned to the 1/2/5 axis-tick grid."""
@@ -197,7 +195,6 @@ class SurfaceExplorer(QObject):
         self._quadric_key: str | None = None
         self._quadric: tuple | None = None
         self._async_refine = bool(async_refine)
-        self._last_live_mesh = 0.0
         self._builder: AdaptiveSurfaceBuilder | ParametricSurfaceBuilder | None = None
         self._refine_compute_ms = 0.0
         self._suspend_camera_refine = False
@@ -668,19 +665,11 @@ class SurfaceExplorer(QObject):
         self._triangles = mesh.triangle_count
         self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
         self._build_ms = self._refine_compute_ms
-        self._last_live_mesh = 0.0
         self.statsChanged.emit()
 
     def _rebuild(self, *, live: bool = False) -> None:
         self._cancel_refinement()
         self._needs_refine = bool(live)
-        if live:
-            now = time.perf_counter()
-            # The camera animation updates at ~60 Hz; cap live preview rebuilds at ~30 Hz.
-            # The settle timer still runs after the last event, so the final mesh is exact.
-            if now - self._last_live_mesh < _LIVE_REBUILD_INTERVAL and self._mesh is not None:
-                return
-            self._last_live_mesh = now
         radius = 0.0
         semi_a = semi_b = parabola_p = 0.0
         try:
@@ -901,8 +890,6 @@ class SurfaceExplorer(QObject):
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
-        if not live:
-            self._last_live_mesh = 0.0
         self.errorChanged.emit()
         self.statsChanged.emit()
 
