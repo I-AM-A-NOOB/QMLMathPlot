@@ -114,13 +114,13 @@ Item {
         else if (command === "rotateDown")
             camera.animate_orbit(0, -root._keyOrbitStep * fraction);
         else if (command === "panLeft")
-            camera.animate_pan_pixels(-root._keyPanStep * root.width * fraction, 0);
-        else if (command === "panRight")
             camera.animate_pan_pixels(root._keyPanStep * root.width * fraction, 0);
+        else if (command === "panRight")
+            camera.animate_pan_pixels(-root._keyPanStep * root.width * fraction, 0);
         else if (command === "panUp")
-            camera.animate_pan_pixels(0, -root._keyPanStep * root.height * fraction);
-        else if (command === "panDown")
             camera.animate_pan_pixels(0, root._keyPanStep * root.height * fraction);
+        else if (command === "panDown")
+            camera.animate_pan_pixels(0, -root._keyPanStep * root.height * fraction);
         else if (command === "zoomIn")
             camera.zoom_by(Math.pow(root._keyZoomStep, fraction), 0.5, 0.5);
         else if (command === "zoomOut")
@@ -162,13 +162,13 @@ Item {
         var dx = 0;
         var dy = 0;
         if (root._heldKeys.panLeft)
-            dx -= 1;
-        if (root._heldKeys.panRight)
             dx += 1;
+        if (root._heldKeys.panRight)
+            dx -= 1;
         if (root._heldKeys.panUp)
-            dy -= 1;
-        if (root._heldKeys.panDown)
             dy += 1;
+        if (root._heldKeys.panDown)
+            dy -= 1;
         if (dx !== 0 && dy !== 0) {
             dx *= Math.SQRT1_2;
             dy *= Math.SQRT1_2;

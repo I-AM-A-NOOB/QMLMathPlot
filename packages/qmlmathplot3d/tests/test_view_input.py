@@ -390,7 +390,7 @@ def test_shift_arrows_pan_like_right_button_drag(app: QApplication) -> None:
         _wait_stopped(camera)
         after = camera.curve_view().project((0.0, 0.0, 0.0))
         assert after is not None
-        assert after[0] == pytest.approx(before[0] + 0.1 * quick.width(), abs=1.5)
+        assert after[0] == pytest.approx(before[0] - 0.1 * quick.width(), abs=1.5)
         assert after[1] == pytest.approx(before[1], abs=1.5)
 
         camera.set_view(0.0, 85.0, 9.0, 0.0, 0.0, 0.0)
@@ -401,7 +401,7 @@ def test_shift_arrows_pan_like_right_button_drag(app: QApplication) -> None:
         after = camera.curve_view().project((0.0, 0.0, 0.0))
         assert after is not None
         assert after[0] == pytest.approx(before[0], abs=1.5)
-        assert after[1] == pytest.approx(before[1] - 0.1 * quick.height(), abs=1.5)
+        assert after[1] == pytest.approx(before[1] + 0.1 * quick.height(), abs=1.5)
     finally:
         _close(widget, app)
 
@@ -424,8 +424,8 @@ def test_held_shift_arrows_pan_diagonally(app: QApplication) -> None:
         _wait_stopped(camera)
         after = camera.curve_view().project((0.0, 0.0, 0.0))
         assert after is not None
-        assert after[0] > before[0] + 1.5 * step_x
-        assert after[1] > before[1] + 1.5 * step_y
+        assert after[0] < before[0] - 1.5 * step_x
+        assert after[1] < before[1] - 1.5 * step_y
     finally:
         _close(widget, app)
 
@@ -450,7 +450,7 @@ def test_releasing_one_of_two_opposite_keys_resumes_panning(
         _wait_stopped(camera)
         after = camera.curve_view().project((0.0, 0.0, 0.0))
         assert after is not None
-        assert after[0] < before_release[0] - step, \
+        assert after[0] > before_release[0] + step, \
             "releasing the opposite key did not resume the held pan"
     finally:
         _close(widget, app)
