@@ -390,6 +390,18 @@ Parsed Python callables are cached per expression/mode.  The full Python tessell
 `implicit_surface` uses flat corner indices and builds tuples only for surface cells
 (~30 ms for the default 25^3 sphere).  Geometry remains CPU-bound, not upload-bound.
 
+P0/P1 measurements (this machine, default explorer): regular live rebuild <1.2 ms;
+settled async default refine adds ~11 ms over the 4 ms chunks.  Live preview rebuilds in
+all modes are capped at 30 Hz (`_LIVE_REBUILD_INTERVAL`), while the settle timer still
+runs after the last projection event so skipped ticks never lose the final refinement;
+`_last_live_mesh` resets after a full/async settle so the next gesture previews
+immediately.  `SurfaceGeometry` skips identical mesh/two-sided uploads, and
+`SceneObject.set_mesh(..., two_sided=...)` / `SceneRenderer` update both atomically (100
+duplicate `set_mesh` calls: ~71 ms → 0.04 ms).  U32 index packing uses `array('I')` with a
+little-endian guard; 64×64 mesh packing improved ~1.10 → 0.92 ms (one-sided) and
+~3.60 → 3.45 ms (two-sided).  Do not add GPU compute/readback for this: no per-frame
+GPU→CPU round trip exists in the current CPU-mesh + QtQuick3D path.
+
 ## Status at 0.2
 
 - **Implemented:** QtQuick3D mesh-first rendering; CPU adaptive explicit/parametric

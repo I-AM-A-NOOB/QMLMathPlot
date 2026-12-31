@@ -192,8 +192,10 @@ class SceneRenderer(QObject):
     def _update_object_mesh(self, obj: SceneObject) -> None:
         entry = self._object_geometries.get(id(obj))
         if entry is not None and entry[0] is obj:
-            entry[1].set_two_sided(obj.twoSided)
-            entry[1].set_mesh(obj.mesh if obj.mesh is not None else _EMPTY_TRIANGLES)
+            entry[1].set_mesh(
+                obj.mesh if obj.mesh is not None else _EMPTY_TRIANGLES,
+                two_sided=obj.twoSided,
+            )
 
     def _update_object_wire(self, obj: SceneObject) -> None:
         entry = self._wire_geometries.get(id(obj))

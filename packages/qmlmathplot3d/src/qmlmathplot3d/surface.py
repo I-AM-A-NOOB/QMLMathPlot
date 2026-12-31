@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import math
 import struct
+import sys
 import time
+from array import array
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Iterable
@@ -26,6 +28,18 @@ __all__ = ["SurfaceMesh", "LineMesh", "AdaptiveSurfaceBuilder", "adaptive_surfac
            "implicit_wireframe_mesh"]
 
 Point = tuple[float, float, float]
+
+
+def _u32_bytes(values: tuple[int, ...] | array) -> bytes:
+    """Pack U32 indices little-endian, with a portable fallback for unusual platforms."""
+    if not isinstance(values, array) or values.typecode != "I":
+        values = array("I", values)
+    if values.itemsize == 4:
+        if sys.byteorder != "little":
+            values = array("I", values)
+            values.byteswap()
+        return values.tobytes()
+    return struct.pack("<" + "I" * len(values), *values)
 
 
 def _fan_probe(u: float, v: float) -> tuple[int, float, float, float]:
@@ -99,14 +113,14 @@ class SurfaceMesh:
             for (x, y, z), (nx, ny, nz) in zip(self.positions, self.normals):
                 struct.pack_into("<6f", verts, offset, x, z, -y, -nx, -nz, ny)
                 offset += 24
-        index_values = list(self.indices)
+        index_values = array("I", self.indices)
         if two_sided:
             index_values.extend(
-                count + self.indices[i + side]
-                for i in range(0, len(self.indices), 3)
-                for side in (0, 2, 1)
+                [count + self.indices[i + side]
+                 for i in range(0, len(self.indices), 3)
+                 for side in (0, 2, 1)]
             )
-        indices = struct.pack("<" + "I" * len(index_values), *index_values)
+        indices = _u32_bytes(index_values)
         smin = (self.bounds_min[0], self.bounds_min[2], -self.bounds_max[1])
         smax = (self.bounds_max[0], self.bounds_max[2], -self.bounds_min[1])
         return bytes(verts), indices, smin, smax
@@ -142,7 +156,7 @@ class LineMesh:
         for x, y, z in self.positions:
             struct.pack_into("<6f", verts, offset, x, z, -y, 0.0, 0.0, 0.0)
             offset += 24
-        indices = struct.pack("<" + "I" * len(self.indices), *self.indices)
+        indices = _u32_bytes(self.indices)
         smin = (self.bounds_min[0], self.bounds_min[2], -self.bounds_max[1])
         smax = (self.bounds_max[0], self.bounds_max[2], -self.bounds_min[1])
         return bytes(verts), indices, smin, smax

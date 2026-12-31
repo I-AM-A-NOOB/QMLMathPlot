@@ -13,6 +13,7 @@ from qmlmathplot3d import (
     SceneObject,
     SceneRenderer,
     SurfaceGeometry,
+    SurfaceMesh,
     regular_surface,
     wireframe_mesh,
 )
@@ -359,6 +360,57 @@ def test_surface_geometry_infers_triangle_and_line_primitives(app) -> None:
     assert len(lines.mesh.qtquick3d_bytes()[1]) == 8 * wire.line_count
     with pytest.raises(TypeError):
         SurfaceGeometry("not a mesh")  # type: ignore[arg-type]
+
+
+def test_surface_geometry_skips_redundant_uploads(app, monkeypatch) -> None:
+    mesh = surface_mesh()
+    calls = 0
+    original = SurfaceMesh.qtquick3d_bytes
+
+    def counting_pack(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(SurfaceMesh, "qtquick3d_bytes", counting_pack)
+    geometry = SurfaceGeometry(mesh)
+    assert calls == 1
+    geometry.set_mesh(mesh)
+    assert calls == 1
+    geometry.set_mesh(mesh, two_sided=True)
+    assert calls == 2
+    geometry.set_mesh(mesh, two_sided=True)
+    assert calls == 2
+    geometry.set_two_sided(False)
+    assert calls == 3
+    geometry.set_two_sided(False)
+    assert calls == 3
+
+
+def test_scene_object_mesh_and_side_update_uploads_once(app, monkeypatch) -> None:
+    plot = Plot3D()
+    renderer = SceneRenderer()
+    renderer.plot = plot
+    mesh = surface_mesh()
+    obj = plot.add_mesh(mesh)
+    geometry = renderer.geometry_for(obj)
+    calls = 0
+    original = SurfaceMesh.qtquick3d_bytes
+
+    def counting_pack(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(SurfaceMesh, "qtquick3d_bytes", counting_pack)
+    replacement = regular_surface(
+        lambda x, y: x - y, x_range=(-1.0, 1.0), y_range=(-1.0, 1.0), resolution=3
+    )
+    obj.set_mesh(replacement, two_sided=False)
+    assert calls == 1
+    assert geometry.mesh is replacement
+    assert obj.mesh is replacement
+    assert obj.twoSided is False
 
 
 def test_scene_renderer_adapts_model_axes_and_objects(app) -> None:

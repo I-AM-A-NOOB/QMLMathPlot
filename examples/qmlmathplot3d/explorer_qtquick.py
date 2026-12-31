@@ -52,6 +52,8 @@ from qmlmathplot3d import (
     wireframe_mesh,
 )
 
+_LIVE_REBUILD_INTERVAL = 1.0 / 30.0
+
 
 def _uniform_parameter_lines(lo: float, hi: float, step: float) -> tuple[float, ...]:
     """Uniform wireframe lines aligned to the 1/2/5 axis-tick grid."""
@@ -658,24 +660,25 @@ class SurfaceExplorer(QObject):
             (tx + ex, ty + ey, tz + ez),
         )
         self._mesh = mesh
-        self._object.twoSided = self._mode in ("surface", "parametric", "implicit")
-        self._object.set_mesh(mesh)
+        self._object.set_mesh(
+            mesh, two_sided=self._mode in ("surface", "parametric", "implicit")
+        )
         self._refresh_wireframe()
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._refine_compute_ms += (time.perf_counter() - started) * 1000.0
         self._build_ms = self._refine_compute_ms
+        self._last_live_mesh = 0.0
         self.statsChanged.emit()
 
     def _rebuild(self, *, live: bool = False) -> None:
         self._cancel_refinement()
         self._needs_refine = bool(live)
-        if live and self._mode in ("curve", "circle", "ellipse", "hyperbola", "parabola", "implicit"):
+        if live:
             now = time.perf_counter()
-            # The camera animation updates at ~60 Hz; rebuilding the tube mesh every tick
-            # costs more than a frame in Python.  Keep the world-space mesh and rebuild it
-            # at ~30 Hz; SceneRenderer already follows the camera projection independently.
-            if now - self._last_live_mesh < 0.055 and self._mesh is not None:
+            # The camera animation updates at ~60 Hz; cap live preview rebuilds at ~30 Hz.
+            # The settle timer still runs after the last event, so the final mesh is exact.
+            if now - self._last_live_mesh < _LIVE_REBUILD_INTERVAL and self._mesh is not None:
                 return
             self._last_live_mesh = now
         radius = 0.0
@@ -891,12 +894,15 @@ class SurfaceExplorer(QObject):
             mesh = clip_mesh(mesh, bounds_min, bounds_max)
         self._build_ms = (time.perf_counter() - started) * 1000.0
         self._mesh = mesh
-        self._object.twoSided = self._mode in ("surface", "parametric", "implicit")
-        self._object.set_mesh(mesh)
+        self._object.set_mesh(
+            mesh, two_sided=self._mode in ("surface", "parametric", "implicit")
+        )
         self._refresh_wireframe()
         self._vertices = mesh.vertex_count
         self._triangles = mesh.triangle_count
         self._error = ""
+        if not live:
+            self._last_live_mesh = 0.0
         self.errorChanged.emit()
         self.statsChanged.emit()
 

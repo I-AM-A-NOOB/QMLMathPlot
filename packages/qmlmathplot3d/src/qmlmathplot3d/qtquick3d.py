@@ -27,6 +27,7 @@ class SurfaceGeometry(QQuick3DGeometry):
         self._mesh: SurfaceMesh | LineMesh | None = None
         self._primitive = "triangles"
         self._two_sided = bool(two_sided)
+        self._uploaded_two_sided: bool | None = None
         if mesh is not None:
             self.set_mesh(mesh)
 
@@ -46,7 +47,7 @@ class SurfaceGeometry(QQuick3DGeometry):
             return
         self._two_sided = two_sided
         if isinstance(self._mesh, SurfaceMesh):
-            self.set_mesh(self._mesh)
+            self._upload(self._mesh)
 
     def _configure(self) -> None:
         if self._configured:
@@ -59,11 +60,24 @@ class SurfaceGeometry(QQuick3DGeometry):
         self.addAttribute(attr.Semantic.IndexSemantic, 0, comp.U32Type)
         self._configured = True
 
-    def set_mesh(self, mesh: SurfaceMesh | LineMesh) -> None:
+    def set_mesh(
+        self, mesh: SurfaceMesh | LineMesh, *, two_sided: bool | None = None
+    ) -> None:
         if not isinstance(mesh, (SurfaceMesh, LineMesh)):
             raise TypeError("mesh must be a SurfaceMesh or LineMesh")
+        if two_sided is not None:
+            self._two_sided = bool(two_sided)
+        self._upload(mesh)
+
+    def _upload(self, mesh: SurfaceMesh | LineMesh) -> None:
         primitive = "lines" if isinstance(mesh, LineMesh) else "triangles"
         two_sided = self._two_sided if primitive == "triangles" else False
+        if (
+            mesh is self._mesh
+            and primitive == self._primitive
+            and two_sided == self._uploaded_two_sided
+        ):
+            return
         if isinstance(mesh, SurfaceMesh):
             verts, indices, smin, smax = mesh.qtquick3d_bytes(two_sided=two_sided)
         else:
@@ -76,6 +90,7 @@ class SurfaceGeometry(QQuick3DGeometry):
             else QQuick3DGeometry.PrimitiveType.Lines
         )
         self._mesh = mesh
+        self._uploaded_two_sided = two_sided
         self.setVertexData(QByteArray(verts))
         self.setIndexData(QByteArray(indices))
         self.setBounds(QVector3D(*smin), QVector3D(*smax))

@@ -95,13 +95,21 @@ class SceneObject(QObject):
     def mesh(self) -> SurfaceMesh | None:
         return self._mesh
 
-    def set_mesh(self, mesh: SurfaceMesh | None) -> None:
+    def set_mesh(
+        self, mesh: SurfaceMesh | None, *, two_sided: bool | None = None
+    ) -> None:
         if mesh is not None and not isinstance(mesh, SurfaceMesh):
             raise TypeError("mesh must be a SurfaceMesh or None")
-        if mesh is self._mesh:
-            return
-        self._mesh = mesh
-        self.meshChanged.emit()
+        two_sided_changed = False
+        if two_sided is not None:
+            value = bool(two_sided)
+            two_sided_changed = value != self._two_sided
+            self._two_sided = value
+        if mesh is not self._mesh:
+            self._mesh = mesh
+            self.meshChanged.emit()
+        if two_sided_changed:
+            self.twoSidedChanged.emit()
 
     @property
     def wire_mesh(self) -> LineMesh | None:
