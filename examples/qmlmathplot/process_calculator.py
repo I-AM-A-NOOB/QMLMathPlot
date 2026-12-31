@@ -18,7 +18,6 @@ import time
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
-
 from qmlmathplot import Plot, Program, qml_component_path, register_qml_types
 from qmlmathplot.protocol import (
     decode_frames,

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtGui import QColor, QVector2D
-
 from qmlmathplot import Camera, CurveListModel, Plot
 from qmlmathplot.themes import names, resolve
 

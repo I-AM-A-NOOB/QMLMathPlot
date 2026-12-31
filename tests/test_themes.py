@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtGui import QColor
-
 from qmlmathplot import themes
 
 COLOR_KEYS = ("background", "grid_color", "text_color", "tick_color", "title_color")
