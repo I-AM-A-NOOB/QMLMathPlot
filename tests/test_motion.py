@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtWidgets import QApplication
+
 from qmlmathplot.camera import Camera
 from qmlmathplot_core.motion import (
     DampedSpring,

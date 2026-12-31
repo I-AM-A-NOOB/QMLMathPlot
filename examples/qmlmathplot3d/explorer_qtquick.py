@@ -16,6 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
+
 from qmlmathplot3d import (
     CURVE_TUBE_SIDES,
     AdaptiveSurfaceBuilder,

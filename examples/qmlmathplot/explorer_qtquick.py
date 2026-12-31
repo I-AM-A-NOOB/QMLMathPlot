@@ -16,6 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
+
 from qmlmathplot import Plot, register_qml_types
 from qmlmathplot.calc import SymPyProgramSource
 

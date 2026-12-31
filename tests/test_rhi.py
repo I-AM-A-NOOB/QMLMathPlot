@@ -11,6 +11,7 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQuick import QQuickView
+
 from qmlmathplot import Plot, qml_component_path
 from qmlmathplot.rhi import CurveRhiItem
 

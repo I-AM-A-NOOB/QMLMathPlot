@@ -22,3 +22,6 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["F", "E9", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["qmlmathplot", "qmlmathplot_core", "qmlmathplot3d"]

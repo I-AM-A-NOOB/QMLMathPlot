@@ -19,6 +19,7 @@ from poc_qtquick3d import make_qml
 from PySide6.QtCore import QEventLoop, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
+
 from qmlmathplot3d import adaptive_surface
 from qmlmathplot3d.qtquick3d import SurfaceGeometry
 

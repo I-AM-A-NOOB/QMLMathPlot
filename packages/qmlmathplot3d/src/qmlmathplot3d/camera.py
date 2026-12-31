@@ -13,6 +13,7 @@ import time
 
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QVector2D, QVector3D
+
 from qmlmathplot_core.motion import DampedSpring, smooth_time_for_duration
 
 from .axes import camera_axis_layout
