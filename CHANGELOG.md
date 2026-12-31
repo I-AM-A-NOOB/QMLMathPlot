@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.3 — 2026-12-31
+
+### Added
+- Matplotlib theme mapping now covers font family/weights and tick/spine details
+  (`font_family`, `font_weight`, `label_weight`, `tick_width`, `tick_pad`, per-axis grid
+  and spine visibility) in both 2D and 3D.
+- Shared camera motion lives in `qmlmathplot-core.motion`: critically damped springs with
+  frame-time integration, target accumulation and screen-anchored logarithmic zoom for
+  wheel and keyboard movement in 2D and 3D.
+
+### Fixed
+- Offscreen `QQuickWidget` exports flush deferred widget deletes before and after each
+  render, so earlier widgets cannot consume paint events and leave a stale frame.
+
+### Changed
+- `qmlmathplot` now depends on `qmlmathplot-core>=0.1.0` for QSB/shader runtime and camera
+  motion. The camera animation module was replaced by the shared motion controller.
+- Demos moved out of the package directories to top-level `examples/qmlmathplot/` and
+  `examples/qmlmathplot3d/`, so published wheels/sdists do not contain demo hosts.
+
 ## 0.8.2 — 2026-12-19
 
 ### Changed

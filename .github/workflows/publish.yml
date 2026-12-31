@@ -1,11 +1,20 @@
 name: Publish to PyPI
 
-# Publishing runs on a version tag (`v1.2.3`) whose version must match `pyproject.toml`, or
-# manually (workflow_dispatch) to push a build to TestPyPI first.
+# Publishing runs on a package version tag, or manually (workflow_dispatch) to push one
+# package's build to TestPyPI first:
+#
+#   qmlmathplot-core-v0.1.0
+#   qmlmathplot-v0.8.3
+#   qmlmathplot3d-v0.2.0
+#
+# A legacy `vX.Y.Z` tag still selects `qmlmathplot`.  The tag version must match that
+# package's `pyproject.toml` or the run fails before anything is published.  Publish the
+# dependency (`qmlmathplot-core`) before the packages that require it.
 #
 # Authentication is PyPI's **trusted publishing**: no API token, no repository secret. Set it up
-# once at https://pypi.org/manage/account/publishing/ (and the same on test.pypi.org) with:
-#   PyPI project name : qmlmathplot
+# once at https://pypi.org/manage/account/publishing/ (and the same on test.pypi.org) for each
+# project with:
+#   PyPI project name : qmlmathplot / qmlmathplot3d / qmlmathplot-core
 #   Owner             : <your GitHub user or org>
 #   Repository name   : <this repo>
 #   Workflow name     : publish.yml          <- this file's name
@@ -13,17 +22,18 @@ name: Publish to PyPI
 # For a project that does not exist on PyPI yet, use the "pending publisher" form there; the
 # first successful run creates the project.
 #
-# A manual run goes to **test.pypi.org**, so that index needs its own publisher entry — the
-# failure mode when it is missing is `invalid-publisher: valid token, but no corresponding
-# publisher`. The action prints the claims it presented; they must match the entry exactly
-# (`environment: pypi` included, or leave the environment blank on both sides).
-#
-# Releasing: bump `version` in pyproject.toml, commit, then
-#   git tag v0.2.0 && git push origin v0.2.0
+# A manual run goes to **test.pypi.org** by default, so that index needs its own publisher
+# entry — the failure mode when it is missing is `invalid-publisher: valid token, but no
+# corresponding publisher`. The action prints the claims it presented; they must match the
+# entry exactly (`environment: pypi` included, or leave the environment blank on both sides).
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
+      - "qmlmathplot-v*"
+      - "qmlmathplot3d-v*"
+      - "qmlmathplot-core-v*"
   workflow_dispatch:
     inputs:
       target:
@@ -31,6 +41,11 @@ on:
         type: choice
         options: [testpypi, pypi]
         default: testpypi
+      package:
+        description: Workspace package to publish
+        type: choice
+        options: [qmlmathplot-core, qmlmathplot, qmlmathplot3d]
+        default: qmlmathplot
 
 permissions:
   contents: read
@@ -52,17 +67,32 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Tag must match the package version
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Resolve package and verify tag
+        id: release
         shell: bash
         run: |
-          version=$(python -c "import pathlib,tomllib;print(tomllib.loads(pathlib.Path('packages/qmlmathplot/pyproject.toml').read_text())['project']['version'])")
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$tag" ]; then
-            echo "::error::packages/qmlmathplot/pyproject.toml says $version but the tag is v$tag"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            package="${{ inputs.package }}"
+            tag_version=""
+          else
+            ref="${GITHUB_REF_NAME}"
+            case "$ref" in
+              qmlmathplot-core-v*) package=qmlmathplot-core; tag_version="${ref#qmlmathplot-core-v}" ;;
+              qmlmathplot3d-v*) package=qmlmathplot3d; tag_version="${ref#qmlmathplot3d-v}" ;;
+              qmlmathplot-v*) package=qmlmathplot; tag_version="${ref#qmlmathplot-v}" ;;
+              v*) package=qmlmathplot; tag_version="${ref#v}" ;;
+              *) echo "::error::unsupported tag $ref"; exit 1 ;;
+            esac
+          fi
+          manifest="packages/$package/pyproject.toml"
+          version=$(python -c "import pathlib,tomllib,sys; print(tomllib.loads(pathlib.Path(sys.argv[1]).read_text())['project']['version'])" "$manifest")
+          if [ -n "$tag_version" ] && [ "$version" != "$tag_version" ]; then
+            echo "::error::$manifest says $version but the tag is $GITHUB_REF_NAME"
             exit 1
           fi
-          echo "publishing version $version"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publishing $package $version"
 
       - name: Install
         run: uv sync --all-packages --group dev
@@ -80,20 +110,20 @@ jobs:
         run: uv run pytest -m "not gui" -q
 
       - name: Build sdist and wheel
-        run: uv build --package qmlmathplot
+        run: uv build --package "${{ steps.release.outputs.package }}" --out-dir "dist/${{ steps.release.outputs.package }}"
 
       - name: Verify sdist uses PAX tar headers
         shell: bash
-        run: uv run python tools/check_sdist.py dist/*.tar.gz
+        run: uv run python tools/check_sdist.py dist/"${{ steps.release.outputs.package }}"/*.tar.gz
 
       - name: Show what will be uploaded
         shell: bash
-        run: ls -l dist/
+        run: ls -l dist/"${{ steps.release.outputs.package }}"/
 
       - uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: dist/
+          path: dist/${{ steps.release.outputs.package }}/
           if-no-files-found: error
 
   publish:

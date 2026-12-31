@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.2.0 — 2026-12-31
+
+### Added
+- First public release of QMLMathPlot3D with MVVM layers: Qt-free geometry modules, the
+  `Plot3D`/`Camera3D`/`SceneObject` model, `SceneRenderer`/`SurfaceGeometry` view-model,
+  the `Plot3DView` QML component and the `MathPlot3DWidget` QtWidgets bridge.
+- Explicit, adaptive parametric and implicit (`F(x, y, z) = 0`, Marching Cubes) surfaces,
+  with visible-range clipping and fixed-spacing wireframe slices.
+- Analytic quadrics, planes, degenerate planar conics and 3D parametric curves, including
+  rotated quadrics via principal-axis decomposition, GGB-style partial sphere visibility
+  and conic/circle clipping.
+- Coordinate axes, z=0 grid, ticks and labels with visible-cube axis pinning, edge
+  clamping and label de-cluttering.
+- Matplotlib-style themes for 3D colours, typography, grid line styles and axes.
+- QtQuick3D input: orbit/pan, cursor-anchored smooth wheel zoom, smooth 16 ms keyboard
+  camera control and offscreen widget rendering.
+- `qmlmathplot-core` dependency for shared camera motion.
+
+### Changed
+- Package imports are lazy; importing `qmlmathplot3d` does not load Qt.
+- Demo hosts live outside the package in `examples/qmlmathplot3d/`.
+- Performance work: cached camera projection basis, faster Marching Cubes cell sampling,
+  redundant mesh upload suppression and faster index packing.

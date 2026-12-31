@@ -826,15 +826,20 @@ measurement that settled each one). The Qt/packaging ones that shaped the code:
 
 ## Releasing
 
-1. Update the GeoGebra modification dates (and verify the notices):
-   `uv run python tools/check_notices.py --update --date YYYY-MM-DD` then
+1. If GeoGebra-derived files changed, update their modification dates
+   (`uv run python tools/check_notices.py --update --date YYYY-MM-DD`) and verify:
    `uv run python tools/check_notices.py --check`.
-2. Bump `version` in `pyproject.toml`, fill the CHANGELOG, and commit.
-3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-4. `.github/workflows/publish.yml` then verifies the notices, runs the non-GUI test suite,
-   builds the sdist and wheel with `uv build`, verifies the sdist uses PAX/POSIX tar headers
-   (PyPI requirement), and uploads them to PyPI. The tag must match `pyproject.toml` or the
-   run fails before anything is published.
+2. Bump `version` in the package's `packages/<package>/pyproject.toml`, update its
+   CHANGELOG, and commit.
+3. Tag and push the package tag:
+   - `qmlmathplot-core-vX.Y.Z` for `qmlmathplot-core`;
+   - `qmlmathplot-vX.Y.Z` for `qmlmathplot` (legacy `vX.Y.Z` also selects it);
+   - `qmlmathplot3d-vX.Y.Z` for `qmlmathplot3d`.
+   Publish `qmlmathplot-core` before packages that depend on it.
+4. `.github/workflows/publish.yml` then verifies the notices, lints, runs the non-GUI test
+   suite, builds that package's sdist and wheel with `uv build --package`, verifies the sdist
+   uses PAX/POSIX tar headers (PyPI requirement), and uploads them to PyPI. The tag version
+   must match that package's `pyproject.toml` or the run fails before anything is published.
 
 Authentication is PyPI's **trusted publishing** (OIDC) — no API token, no repository secret.
 Configure it once at <https://pypi.org/manage/account/publishing/> (and the same on

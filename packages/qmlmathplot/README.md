@@ -808,15 +808,18 @@ measurement that settled each one). The Qt/packaging ones that shaped the code:
 
 ## Releasing
 
-1. Update the GeoGebra modification dates (and verify the notices):
-   `uv run python tools/check_notices.py --update --date YYYY-MM-DD` then
+1. If GeoGebra-derived files changed, update their modification dates
+   (`uv run python tools/check_notices.py --update --date YYYY-MM-DD`) and verify:
    `uv run python tools/check_notices.py --check`.
-2. Bump `version` in `pyproject.toml`, fill the CHANGELOG, and commit.
-3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-4. `.github/workflows/publish.yml` then verifies the notices, runs the non-GUI test suite,
-   builds the sdist and wheel with `uv build`, verifies the sdist uses PAX/POSIX tar headers
-   (PyPI requirement), and uploads them to PyPI. The tag must match `pyproject.toml` or the
-   run fails before anything is published.
+2. Bump `version` in `packages/qmlmathplot/pyproject.toml`, update the root `CHANGELOG.md`,
+   and commit.
+3. Create and push the tag `qmlmathplot-vX.Y.Z` (or the legacy `vX.Y.Z`). Publish
+   `qmlmathplot-core-vX.Y.Z` first when this release requires a new core version.
+4. `.github/workflows/publish.yml` then verifies the notices, lints, runs the non-GUI test
+   suite, builds this package's sdist and wheel with `uv build --package`, verifies the sdist
+   uses PAX/POSIX tar headers (PyPI requirement), and uploads them to PyPI. The tag version
+   must match `packages/qmlmathplot/pyproject.toml` or the run fails before anything is
+   published.
 
 Authentication is PyPI's **trusted publishing** (OIDC) — no API token, no repository secret.
 Configure it once at <https://pypi.org/manage/account/publishing/> (and the same on

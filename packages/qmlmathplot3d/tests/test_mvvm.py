@@ -447,6 +447,7 @@ def test_scene_renderer_adapts_model_axes_and_objects(app) -> None:
     assert renderer.renderObjects.rowCount() == 0
 
 
+@pytest.mark.gui
 def test_plot3d_view_and_widget_render_offscreen(app) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor
