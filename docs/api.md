@@ -158,7 +158,7 @@ to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
 | `xlim`, `ylim` | visible range (derived from centre/scale/size) |
 | `viewport` | last reported viewport size |
 | `ticks_x`, `ticks_y` | `[[value, label], ...]` |
-| `zoomStep`, `panEnabled`, `zoomEnabled`, `animationDuration` | input/animation knobs |
+| `zoomStep`, `panEnabled`, `zoomEnabled`, `animationDuration` | input/animation knobs (shared critically damped spring; zoom in log space) |
 | `input` | `ViewInput` (keyboard shortcuts) |
 
 Methods: `set_view(cx, cy, sx, sy)`, `set_viewport(w, h)`, `zoom_by(delta, u, v, w, h)`,

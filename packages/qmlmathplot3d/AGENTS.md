@@ -10,9 +10,10 @@ Working notes for agents and contributors. Keep this file current: decisions, tr
   and module naming (`qml3dplot`).
 - Monorepo: this package lives in `packages/qmlmathplot3d/` of the QMLMathPlot repository.
   The 2D package lives in `packages/qmlmathplot/`; shared runtime (QSB baking, shader
-  assembly, generic Qt plumbing) lives in  `packages/qmlmathplot-core/` (import
- `qmlmathplot_core`). `qmlmathplot3d` does not use `qmlmathplot-core` (no qsb/shader
- assembly) and must not depend on the 2D `qmlmathplot` package.
+  assembly, camera-motion primitives) lives in `packages/qmlmathplot-core/` (import
+  `qmlmathplot_core`). `qmlmathplot3d` depends on `qmlmathplot-core` for
+  `qmlmathplot_core.motion` (the same critically damped springs as qmp) and must not depend
+  on the 2D `qmlmathplot` package.
 - It is a **new package**, not a fork of the 2D renderer. Do not copy the 2D renderer,
   camera, QML furniture or API wholesale.
 - QMLMathPlot (2D) remains the working reference for project conventions: explicit
@@ -58,8 +59,8 @@ full GeoGebra algebra kernel, 2D API compatibility, CPU renderer.
   rebuild policy; it injects a `Plot3D` into `Plot3DView` and updates `SceneObject` meshes.
   No axes/camera/style/geometry objects live on the host anymore.
 - **Public imports:** `qmlmathplot3d/__init__.py` is a lazy map (`import qmlmathplot3d`
-  must not import PySide6 or SymPy). Package metadata has no `qmlmathplot-core` dependency
-  and no unused extras.
+  must not import PySide6 or SymPy). Package metadata declares `qmlmathplot-core` for
+  `qmlmathplot_core.motion` and has no unused extras.
 
 ## Technology decisions (initial; revisit after the spike)
 
@@ -494,12 +495,14 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 ## Explorer controls and unbounded zoom
 
 - Left drag orbits; Shift+left or right drag pans (content follows the mouse); wheel zooms
-  anchored at the cursor in `Camera3D` (target and distance ease together in its 16 ms
-  timer); `=`/`-` zoom around the target; arrow keys smoothly orbit the view and
-  Shift+arrows pan like right-drag (content follows the cursor); Home/R reset. Held keys
-  use a 16 ms view timer integrated by elapsed time (one eased step on tap, continuous
-  while held, diagonal-normalized, opposite keys cancel); camera goals for yaw/pitch,
-  target and distance share the same animation timer.
+  anchored at the cursor in `Camera3D`; `=`/`-` zoom around the target; arrow keys smoothly
+  orbit the view and Shift+arrows pan like right-drag (content follows the cursor); Home/R
+  reset. Animated moves use `qmlmathplot_core.motion` critically damped springs, integrated
+  by elapsed time on the camera's 16 ms timer; `animationDuration` (ms) maps to the spring
+  smooth time, `0` makes moves immediate. Zoom integrates `log(distance)` and derives the
+  target from a fixed screen anchor every frame so the cursor stays on the same world point.
+  Held keys add target steps on the 16 ms view timer (diagonal-normalized, opposite keys
+  cancel); direct drags call the immediate slots and clear the springs.
 - Zoom has no GGB-style 2.5..30 clamp. Extreme zooms intentionally leave the adaptive
   surface undersampled; `clipNear/clipFar` and axis/tick tube radii scale with distance.
 - The pan target is stored in mathematical z-up coordinates on `Camera3D.target`; the

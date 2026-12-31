@@ -10,11 +10,12 @@ the state — which is what makes an infinite canvas cheap.
 from __future__ import annotations
 
 import math
+import time
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QVector2D
+from qmlmathplot_core.motion import DampedSpring, smooth_time_for_duration
 
-from .animation import CameraAnimator, State
 from .input import ViewInput
 
 __all__ = ["HOME_SIZE", "HOME_VIEW", "Camera", "nice_ticks"]
@@ -119,9 +120,24 @@ class Camera(QObject):
         self._ticks_y_qml: list[list[float | str]] = []
         self._input = ViewInput(self)
         self._animation_duration = 160
-        # One animation drives every discrete camera move (a wheel notch, a keypress). Drags
-        # and touch gestures are direct manipulation and must never be animated through.
-        self._animator = CameraAnimator(self._apply_state, self)
+        # One motion controller drives every animated move (wheel, keyboard). Drags and touch
+        # gestures are direct manipulation and bypass it.  The state is parameterised around
+        # a screen anchor: zoom changes only log(scale) while the centre is derived from the
+        # anchor, so the world point under the cursor stays fixed on every frame.
+        self._motion_timer = QTimer(self)
+        self._motion_timer.setInterval(16)
+        self._motion_timer.timeout.connect(self._motion_tick)
+        self._motion_active = False
+        self._motion_last = 0.0
+        self._motion_width = 0.0
+        self._motion_height = 0.0
+        self._anchor_u = 0.5
+        self._anchor_v = 0.5
+        self._anchor_world_x = 0.0
+        self._anchor_world_y = 0.0
+        self._zoom_spring = DampedSpring.at(math.log(self._zoom))
+        self._pan_x = DampedSpring.at(0.0)
+        self._pan_y = DampedSpring.at(0.0)
 
     # ------------------------------------------------------------- state
     def _get_centre(self) -> QVector2D:
@@ -354,24 +370,128 @@ class Camera(QObject):
         self._home = False
         self._view_changed()
 
-    def _target_state(self) -> State:
-        """The state an in-flight animation is heading for (accumulate rapid wheel/key
-        presses); the current state otherwise."""
-        return self._animator.target(self._state())
+    def _zoom_offset(
+        self, u: float, v: float, scale_x: float, width: float, height: float
+    ) -> tuple[float, float]:
+        """World-space offset of screen point ``(u, v)`` from the canvas centre."""
+        if width <= 0.0 or height <= 0.0:
+            return 0.0, 0.0
+        scale_y = scale_x / self._aspect
+        return (u - 0.5) * width * scale_x, (0.5 - v) * height * scale_y
+
+    def _motion_size(self, width: float, height: float) -> tuple[float, float]:
+        if width > 0.0 and height > 0.0:
+            return float(width), float(height)
+        return self._effective_size()
+
+    def _prepare_motion(self, u: float, v: float, width: float, height: float) -> None:
+        """Normalise the idle state into the anchor model, or rebase the anchor to a new
+        cursor while preserving the current animated state."""
+        w, h = self._motion_size(width, height)
+        scale = math.exp(self._zoom_spring.value) if self._motion_active else self._zoom
+        pan_x = self._pan_x.value if self._motion_active else 0.0
+        pan_y = self._pan_y.value if self._motion_active else 0.0
+        ox, oy = self._zoom_offset(u, v, scale, w, h)
+        self._anchor_u, self._anchor_v = float(u), float(v)
+        self._anchor_world_x = self._centre.x() + ox - pan_x
+        self._anchor_world_y = self._centre.y() + oy - pan_y
+        self._motion_width, self._motion_height = w, h
+        if not self._motion_active:
+            self._motion_active = True
+            self._zoom_spring.reset(math.log(self._zoom))
+            self._pan_x.reset(0.0)
+            self._pan_y.reset(0.0)
+
+    def _goal_state(self) -> tuple[float, float, float, float]:
+        """The state an in-flight move is heading for (target accumulation)."""
+        if not self._motion_active:
+            return self._state()
+        scale = min(max(math.exp(self._zoom_spring.target), self.MIN_SCALE), self.MAX_SCALE)
+        ox, oy = self._zoom_offset(
+            self._anchor_u, self._anchor_v, scale, self._motion_width, self._motion_height
+        )
+        cx = self._anchor_world_x - ox + self._pan_x.target
+        cy = self._anchor_world_y - oy + self._pan_y.target
+        return self._clamp_state(cx, cy, scale, scale / self._aspect)
+
+    def _motion_state(self) -> tuple[float, float, float, float]:
+        scale = min(max(math.exp(self._zoom_spring.value), self.MIN_SCALE), self.MAX_SCALE)
+        ox, oy = self._zoom_offset(
+            self._anchor_u, self._anchor_v, scale, self._motion_width, self._motion_height
+        )
+        cx = self._anchor_world_x - ox + self._pan_x.value
+        cy = self._anchor_world_y - oy + self._pan_y.value
+        return cx, cy, scale, scale / self._aspect
+
+    def _start_motion(self) -> None:
+        self._motion_last = time.monotonic()
+        if not self._motion_timer.isActive():
+            self._motion_timer.start()
+
+    def _finish_motion(self) -> None:
+        if self._motion_timer.isActive():
+            self._motion_timer.stop()
+        if not self._motion_active:
+            return
+        self._apply_view(*self._motion_state())
+        self._motion_active = False
+        self._anchor_u = self._anchor_v = 0.5
+        self._anchor_world_x = self._centre.x()
+        self._anchor_world_y = self._centre.y()
+        self._zoom_spring.reset(math.log(self._zoom))
+        self._pan_x.reset(0.0)
+        self._pan_y.reset(0.0)
+
+    def _motion_step(self, dt: float) -> None:
+        if not self._motion_active:
+            return
+        smooth = smooth_time_for_duration(self._animation_duration)
+        if smooth <= 0.0:
+            self._zoom_spring.value = self._zoom_spring.target
+            self._pan_x.value = self._pan_x.target
+            self._pan_y.value = self._pan_y.target
+            self._zoom_spring.velocity = 0.0
+            self._pan_x.velocity = 0.0
+            self._pan_y.velocity = 0.0
+        else:
+            self._zoom_spring.step(dt, smooth)
+            self._pan_x.step(dt, smooth)
+            self._pan_y.step(dt, smooth)
+            self._zoom_spring.snap_if_close(1e-6, 1e-4)
+            for spring, ref in (
+                (self._pan_x, self._anchor_world_x),
+                (self._pan_y, self._anchor_world_y),
+            ):
+                eps = 1e-8 * max(1.0, abs(ref), abs(spring.target))
+                spring.snap_if_close(eps, eps * 100.0)
+        self._apply_view(*self._motion_state())
+        if (self._zoom_spring.settled
+                and self._pan_x.settled and self._pan_y.settled):
+            self._finish_motion()
+
+    def _motion_tick(self) -> None:
+        now = time.monotonic()
+        dt = min(0.1, max(0.0, now - self._motion_last))
+        self._motion_last = now
+        if dt > 0.0:
+            self._motion_step(dt)
 
     def _stop_animation(self) -> None:
-        self._animator.stop()
+        if self._motion_timer.isActive():
+            self._motion_timer.stop()
+        if self._motion_active:
+            self._motion_active = False
+            self._anchor_u = self._anchor_v = 0.5
+            self._anchor_world_x = self._centre.x()
+            self._anchor_world_y = self._centre.y()
+            self._zoom_spring.reset(math.log(self._zoom))
+            self._pan_x.reset(0.0)
+            self._pan_y.reset(0.0)
 
     @Slot()
     def stop_animation(self) -> None:
-        """Cancel an in-flight animated move (called by the view on direct manipulation)."""
-        self._animator.stop()
-
-    def _apply_state(self, state: State) -> None:
-        self._apply_view(*state)
-
-    def _animate_to(self, state: State, duration: int) -> None:
-        self._animator.start(self._state(), self._clamp_state(*state), duration)
+        """Freeze the camera at its current animated state (called on direct manipulation)."""
+        self._stop_animation()
 
     def _zoom_state(
         self,
@@ -415,17 +535,43 @@ class Camera(QObject):
         if not self._zoom_enabled or delta == 0:
             return
         factor = self._zoom_step ** (float(delta) / 120.0)
-        self._animate_to(
-            self._zoom_state(self._target_state(), factor, u, v, width, height), duration
+        if duration <= 0:
+            goal = self._zoom_state(self._goal_state(), factor, u, v, width, height)
+            self._stop_animation()
+            self._apply_view(*goal)
+            return
+        was_active = self._motion_active
+        self._prepare_motion(u, v, width, height)
+        previous = self._zoom_spring.target
+        target_scale = min(
+            max(math.exp(previous) * factor, self.MIN_SCALE), self.MAX_SCALE
         )
+        target = math.log(target_scale)
+        if target == previous:
+            if not was_active:
+                self._stop_animation()
+            return
+        self._zoom_spring.set_target(target)
+        self._start_motion()
 
     @Slot(float, float, int)
     def animate_pan(self, dx: float, dy: float, duration: int) -> None:
         """Animate a pan by a pixel displacement (screen y points down)."""
+        dx = float(dx)
+        dy = float(dy)
         if not self._pan_enabled or (dx == 0.0 and dy == 0.0):
             return
-        bx, by, bsx, bsy = self._target_state()
-        self._animate_to((bx - dx * bsx, by + dy * bsy, bsx, bsy), duration)
+        if duration <= 0:
+            bx, by, bsx, bsy = self._goal_state()
+            self._stop_animation()
+            self._apply_view(bx - dx * bsx, by + dy * bsy, bsx, bsy)
+            return
+        if not self._motion_active:
+            self._prepare_motion(0.5, 0.5, *self._effective_size())
+        _, _, bsx, bsy = self._goal_state()
+        self._pan_x.add_target(-dx * bsx)
+        self._pan_y.add_target(dy * bsy)
+        self._start_motion()
 
     def _view_changed(self) -> None:
         previous_key = self._ticks_key

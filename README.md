@@ -27,9 +27,9 @@ panels are several `Plot`s in a Qt layout — there is no figure, no axes box an
 ## Monorepo layout
 
 This repository is a uv workspace. The stable 2D package is `packages/qmlmathplot`, the
-shared QSB/shader runtime is `packages/qmlmathplot-core`, and the 3D package is
-`packages/qmlmathplot3d`. `qmlmathplot` depends on `qmlmathplot-core`;
-`qmlmathplot3d` depends only on PySide6 and does not depend on the 2D package or core.
+shared runtime (QSB/shader baking and camera motion) is `packages/qmlmathplot-core`, and
+the 3D package is `packages/qmlmathplot3d`. Both `qmlmathplot` and `qmlmathplot3d` depend
+on `qmlmathplot-core`; the 3D package does not depend on the 2D package.
 Build one distribution with `uv build --package qmlmathplot` (or `qmlmathplot-core`,
 `qmlmathplot3d`); `uv sync --all-packages --group dev` installs the workspace for
  development. Publish `qmlmathplot-core` before a `qmlmathplot` release that requires it.
@@ -347,17 +347,19 @@ input.zoomInShortcut = "Ctrl+="
 input.zoomOutShortcut = "Ctrl+-"
 input.keyPanStep = 0.2                # 20% of the viewport per step
 input.keyPanRepeatInterval = 80       # ms per step; smaller = faster pan/zoom
-camera.animationDuration = 220        # ms; tap easing
+camera.animationDuration = 220        # ms; critically damped move duration
 ```
 
-Wheel and keyboard moves are **eased** (scale interpolates geometrically, so a zoom feels like
-a constant rate); repeated wheel notches accumulate onto the in-flight target instead of
-restarting from the last frame. Mouse drags and touch gestures are deliberately direct — the
-pointer or the fingers are the animation.
+Wheel and keyboard moves use the shared **critically damped spring** in
+`qmlmathplot_core.motion`, integrated by real elapsed time (the same policy as `qmp3d`).
+Zoom interpolates in log space and derives the centre from a fixed screen anchor every
+frame, so the cursor stays on the same world point for the whole move; repeated wheel
+notches accumulate onto the target without restarting or losing velocity. Mouse drags and
+touch gestures are deliberately direct — the pointer or the fingers are the motion.
 
 Touch is built in: one finger pans, two fingers pinch to magnify and pan together, keeping the
 world point under the finger centroid. They need no focus and work in both embedding modes;
-like the mouse, they cancel an in-flight eased move as soon as they start.
+like the mouse, they cancel an in-flight animated move as soon as they start.
 
 ## Themes
 
@@ -542,7 +544,7 @@ three import QtWidgets lazily, so a pure-QML host never loads it.
 | Shaders | `src/qmlmathplot/shaders/` + `shaderbuild.py` | GLSL resources, `@NAME@` substitution, shared `@INCLUDE` blocks, validation (no template strings in Python) |
 | Camera | `src/qmlmathplot/camera.py` | `Camera`: centre / zoom / aspect, the derived ranges, pan/zoom/reset, the nice-number tick algorithm |
 | Input | `src/qmlmathplot/input.py` | `ViewInput`: keyboard switch, pan step, rebindable shortcuts, key matching |
-| Animation | `src/qmlmathplot/animation.py` | `CameraAnimator`: the one eased interpolator behind wheel/keyboard moves |
+| Animation | `qmlmathplot_core/src/qmlmathplot_core/motion.py` | `DampedSpring`: the shared frame-time critically damped motion policy; each camera integrates zoom in log space around a fixed screen anchor |
 | Curves | `src/qmlmathplot/curve.py` | `Curve` (requests a `Program`, bakes its GLSL on the thread pool, keeps the last drawing on failure) and `CurveListModel` |
 | Render | `src/qmlmathplot/rhi.py` + `calc/ggb_compute.py` | `CurveRhiItem`: one `QQuickRhiItem` draws every curve in one pass; interval-supported 1-D curves run the GGB path state machine in a compute shader |
 | Path spec | `src/qmlmathplot/ggb_path.py` | The GGB path state machine (topology in, segments out), shared by the CPU sampler and the tests; no interval arithmetic |

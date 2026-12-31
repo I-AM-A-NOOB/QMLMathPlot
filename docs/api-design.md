@@ -303,10 +303,12 @@ vector route).
   animates one step), not by the OS auto-repeat, so there is no initial delay or granular
   stepping and several arrows combine (diagonal movement is normalized). Zoom keys use the
   same held-key mechanism.
-  Discrete moves (wheel, keys) are animated through one `CameraAnimator`
-  (`Camera.animationDuration`; scales interpolate geometrically), which accumulates onto its
-  target under a fast wheel; drags and touch gestures call the direct slots and cancel any
-  in-flight easing. Two-finger pinch is incremental (`zoom_at(magnification)`) plus a centroid
+  Discrete moves (wheel, keys) are animated through the shared `qmlmathplot_core.motion`
+  critically damped spring (`Camera.animationDuration`), integrated by real elapsed time;
+  zoom runs in log space and derives the centre from the screen anchor every frame, so the
+  cursor stays fixed during the animation. Rapid wheel/key input accumulates onto the target
+  without restarting or losing velocity; drags and touch gestures are direct manipulation and
+  cancel any in-flight move. Two-finger pinch is incremental (`zoom_at(magnification)`) plus a centroid
   pan, which keeps the world point under the fingers without storing gesture-start state in QML.
 
 ## 7b. Themes
@@ -637,8 +639,8 @@ Two consequences worth stating:
 * `camera.reset()` returns to `home` (the camera as configured), not to a hard-coded default.
 * Keyboard and touch are first-class too: arrow keys pan, `+`/`=` / `-`/`_` zoom (all
   rebindable as `QKeySequence` text on the camera), one finger pans and two fingers pinch.
-  Wheel/keyboard moves are eased by the camera's single animation; drags and touch gestures
-  are direct manipulation and cancel any in-flight animation.
+  Wheel/keyboard moves are driven by the camera's shared critically damped spring; drags and
+  touch gestures are direct manipulation and cancel any in-flight animation.
 
 ## 15. Compatibility facade (implemented)
 

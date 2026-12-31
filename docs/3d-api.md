@@ -75,6 +75,12 @@ Slots: `set_viewport(w, h)`, `orbit_by(dx, dy)`, `pan_pixels(dx, dy)`, `pan_view
 `zoom_by(factor, anchor_u=0.5, anchor_v=0.5)`, `zoom_wheel(angle_delta, u, v)`,
 `stop_animation()`, `reset()`, `set_view(yaw, pitch, distance, tx, ty, tz)`.
 
+Animated moves use the shared `qmlmathplot_core.motion` critically damped spring, integrated
+by elapsed time (same policy as `qmp`); `animationDuration` (ms) sets the nominal move time,
+with `0` making wheel/keyboard moves immediate. Zoom interpolates `log(distance)` and derives
+`target` from the fixed screen anchor on every frame, so the cursor world point stays put
+during the whole animation. Direct drags call the immediate slots and cancel in-flight motion.
+
 `curve_view()` returns the pure `CurveView3D` projection object used by geometry builders.
 The model performs all camera mathematics; QML only forwards input actions.
 
@@ -138,7 +144,7 @@ Plot3DView { plot: myPlot; anchors.fill: parent }
 Input is forwarded to `Camera3D`: left drag orbits, right/shift drag pans, wheel zooms at
 the cursor; arrow keys smoothly orbit, Shift+arrows pan like right-drag, `=`/`-` zoom,
 and `Home`/`R` reset. Held keys use a 16 ms timer integrated by elapsed time (a tap is one
-eased step, holding repeats continuously). Label layout is view-layer
+spring-driven step, holding adds target steps continuously). Label layout is view-layer
 concern: it projects `renderer.labels` with `View3D.mapFrom3DScene`, offsets along the
 projected axis normal, clamps inside the viewport and drops overlapping tick labels.
 Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias `1e-7`.
@@ -159,5 +165,6 @@ Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias 
 - `wireframe_mesh` returns `LineMesh`; `SurfaceGeometry(primitive=...)` is gone.
 - Style properties use QMLMathPlot's snake_case names on `Plot3D`; colour properties are
   `QColor`.
-- `qmlmathplot3d` no longer declares `qmlmathplot-core` (it imported nothing from it) and
-  has no unused SymPy/Matplotlib extras; the explorer example uses SymPy directly.
+- `qmlmathplot3d` declares `qmlmathplot-core` for the shared camera-motion primitives
+  (`qmlmathplot_core.motion`); it still has no 2D dependency and no SymPy/Matplotlib extras.
+  The explorer example uses SymPy directly.

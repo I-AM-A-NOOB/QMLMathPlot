@@ -278,6 +278,32 @@ def test_wheel_zoom_is_smooth_and_anchored_at_the_cursor(app: QApplication) -> N
         _close(widget, app)
 
 
+def test_wheel_zoom_keeps_the_cursor_anchor_during_the_animation(
+    app: QApplication,
+) -> None:
+    widget, quick = _shown_widget(app)
+    camera = widget.camera
+    try:
+        camera.animationDuration = 300
+        start_distance = camera.distance
+        px, py = quick.width() * 0.25, quick.height() * 0.30
+        world = _world_under_pixel(camera, px, py)
+        before = camera.curve_view().project(world)
+        assert before is not None
+        _wheel(quick, px, py, angle=120)
+        QTest.qWait(80)
+        QApplication.processEvents()
+        assert camera.distance != start_distance, "the wheel did not start a zoom"
+        mid = camera.curve_view().project(world)
+        assert mid is not None
+        assert mid[0] == pytest.approx(before[0], abs=0.5)
+        assert mid[1] == pytest.approx(before[1], abs=0.5)
+        _wait_stopped(camera)
+        camera.animationDuration = 160
+    finally:
+        _close(widget, app)
+
+
 def test_wheel_pixel_delta_is_supported(app: QApplication) -> None:
     widget, quick = _shown_widget(app)
     camera = widget.camera

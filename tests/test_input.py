@@ -18,7 +18,6 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-
 from qmlmathplot import MathPlotWidget
 
 pytestmark = pytest.mark.gui
@@ -97,6 +96,43 @@ def test_wheel_zoom_is_eased(app: QApplication) -> None:
     after = _wait_until_still(plot)
     assert after[1] - after[0] == pytest.approx(span * camera.zoomStep)
     assert (after[0] + after[1]) / 2 == pytest.approx((before[0] + before[1]) / 2)
+    plot.hide()
+
+
+def test_wheel_zoom_keeps_the_cursor_anchor_during_the_animation(
+    app: QApplication,
+) -> None:
+    plot = _shown_plot()
+    camera = plot.plot.camera
+    camera.animationDuration = 300
+    quick = _quick(plot)
+    before = plot.view_bounds()
+    u, v = 0.25, 0.30
+    world = (
+        before[0] + (before[1] - before[0]) * u,
+        before[3] - (before[3] - before[2]) * v,
+    )
+    center = QPointF(quick.width() * u, quick.height() * v)
+    event = QWheelEvent(
+        center,
+        QPointF(quick.mapToGlobal(center.toPoint())),
+        QPoint(0, 0),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(quick, event)
+    QTest.qWait(80)
+    QApplication.processEvents()
+    mid = plot.view_bounds()
+    assert mid != before, "the wheel did not start a zoom"
+    mid_u = (world[0] - mid[0]) / (mid[1] - mid[0])
+    mid_v = (mid[3] - world[1]) / (mid[3] - mid[2])
+    assert mid_u == pytest.approx(u, abs=1e-3)
+    assert mid_v == pytest.approx(v, abs=1e-3)
+    _wait_until_still(plot)
     plot.hide()
 
 

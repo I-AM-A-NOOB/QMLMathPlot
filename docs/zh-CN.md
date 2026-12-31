@@ -89,7 +89,8 @@ QtWidgets：`MathPlotWidget("sin(x)", program_source=SymPyProgramSource())`。
 ### `Camera`
 
 `centre`、`zoom`、`aspect`、`scale_x/scale_y`、`xlim/ylim`、`viewport`、`ticks_x/ticks_y`、
-`zoomStep`、`panEnabled`、`zoomEnabled`、`animationDuration`、`input`。
+`zoomStep`、`panEnabled`、`zoomEnabled`、`animationDuration`、`input`（平移/缩放使用
+`qmlmathplot_core.motion` 的临界阻尼弹簧，缩放按对数空间并固定屏幕锚点）。
 方法：`set_view`、`set_viewport`、`zoom_by`、`zoom_at`、`animate_zoom`、`animate_pan`、
 `pan_pixels`、`stop_animation`、`reset`。
 

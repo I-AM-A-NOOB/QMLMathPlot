@@ -249,6 +249,96 @@ def test_plot3d_objects_theme_and_list_model(app) -> None:
     assert plot.objects.rowCount() == 0
 
 
+def _point_under_anchor(camera: Camera3D, anchor_u: float, anchor_v: float) -> tuple[float, float, float]:
+    yaw, pitch = math.radians(camera.yaw), math.radians(camera.pitch)
+    right = (math.cos(yaw), math.sin(yaw), 0.0)
+    up = (-math.sin(yaw) * math.sin(pitch),
+          math.cos(yaw) * math.sin(pitch), math.cos(pitch))
+    target = camera.target
+    half_h = camera.distance * math.tan(math.radians(camera.fov) * 0.5)
+    aspect = camera.viewport.x() / camera.viewport.y()
+    ux = (anchor_u - 0.5) * 2.0
+    uy = (0.5 - anchor_v) * 2.0
+    return (
+        target.x() + ux * half_h * aspect * right[0] + uy * half_h * up[0],
+        target.y() + ux * half_h * aspect * right[1] + uy * half_h * up[1],
+        target.z() + ux * half_h * aspect * right[2] + uy * half_h * up[2],
+    )
+
+
+def test_camera_zoom_anchor_is_fixed_every_frame(app) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(28.0, 24.0, 9.0, 0.0, 0.0, 0.0)
+    anchor = (0.25, 0.30)
+    point = _point_under_anchor(camera, *anchor)
+    before = camera.curve_view().project(point)
+    assert before is not None
+    camera.zoom_by(0.5, *anchor)
+    try:
+        for _ in range(5):
+            camera._animate_step(1.0 / 60.0)
+            mid = camera.curve_view().project(point)
+            assert mid is not None
+            assert mid[0] == pytest.approx(before[0], abs=1e-4)
+            assert mid[1] == pytest.approx(before[1], abs=1e-4)
+    finally:
+        camera.stop_animation()
+
+
+def test_camera_zoom_motion_is_frame_rate_independent(app) -> None:
+    plots = []
+    cameras = []
+    for _ in range(2):
+        plot = Plot3D()
+        plots.append(plot)
+        camera = plot.camera
+        camera.set_viewport(900, 700)
+        camera.set_view(28.0, 24.0, 9.0, 0.0, 0.0, 0.0)
+        camera.animationDuration = 160
+        camera.zoom_by(0.5, 0.25, 0.30)
+        cameras.append(camera)
+    slow, fast = cameras
+    try:
+        for _ in range(15):
+            slow._animate_step(1.0 / 60.0)
+        for _ in range(60):
+            fast._animate_step(1.0 / 240.0)
+        assert slow.distance == pytest.approx(fast.distance, rel=1e-9)
+        target_slow, target_fast = slow.target, fast.target
+        assert (target_slow.x(), target_slow.y(), target_slow.z()) == pytest.approx(
+            (target_fast.x(), target_fast.y(), target_fast.z()), rel=1e-9
+        )
+    finally:
+        slow.stop_animation()
+        fast.stop_animation()
+
+
+def test_camera_rapid_zooms_accumulate_and_zero_duration_is_immediate(app) -> None:
+    plot = Plot3D()
+    camera = plot.camera
+    camera.set_viewport(900, 700)
+    camera.set_view(28.0, 24.0, 9.0, 0.0, 0.0, 0.0)
+    camera.animationDuration = 160
+    camera.zoom_by(0.5, 0.25, 0.30)
+    camera.zoom_by(0.5, 0.25, 0.30)
+    try:
+        for _ in range(1000):
+            camera._animate_step(1.0 / 60.0)
+            if not camera._zoom_timer.isActive():
+                break
+        assert not camera._zoom_timer.isActive()
+        assert camera.distance == pytest.approx(9.0 * 0.25)
+        camera.animationDuration = 0
+        camera.set_view(28.0, 24.0, 9.0, 0.0, 0.0, 0.0)
+        camera.zoom_by(0.5, 0.25, 0.30)
+        assert camera.distance == pytest.approx(4.5)
+        assert not camera._zoom_timer.isActive()
+    finally:
+        camera.stop_animation()
+
+
 def surface_mesh():
     return regular_surface(
         lambda x, y: math.sin(x) * math.cos(y),

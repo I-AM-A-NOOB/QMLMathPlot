@@ -73,10 +73,10 @@ Item {
     // host can rebind it; an empty string disables a command.
     //
     // Held keys are tracked here rather than relying on the OS auto-repeat (which begins with
-    // a ~0.5 s delay and then repeats in bursts). One frame-rate Timer advances both pan and
-    // zoom by `dt / keyPanRepeatInterval` of a step, so movement is continuous and several
-    // keys combine (diagonal movement is normalised). The press itself still animates one
-    // step, so a tap keeps the one-step semantics.
+    // a ~0.5 s delay and then repeats in bursts). One frame-rate Timer adds `dt /
+    // keyPanRepeatInterval` of a step to the camera's spring targets, so pan/zoom are
+    // continuous, several keys combine (diagonal movement is normalised), and the press
+    // itself is one accumulated step whose tap semantics are preserved.
     property var _heldKeys: ({})
     property real _lastTickMs: 0
 
@@ -189,8 +189,9 @@ Item {
                 dx *= Math.SQRT1_2;
                 dy *= Math.SQRT1_2;
             }
-            camera.pan_pixels(input.keyPanStep * root.width * dx * fraction,
-                              input.keyPanStep * root.height * dy * fraction);
+            camera.animate_pan(input.keyPanStep * root.width * dx * fraction,
+                               input.keyPanStep * root.height * dy * fraction,
+                               camera.animationDuration);
         }
 
         let zoom = 0;
@@ -199,7 +200,8 @@ Item {
         if (root._heldKeys.zoomOut)
             zoom -= 1;
         if (zoom !== 0 && camera.zoomEnabled) {
-            camera.zoom_by(120 * zoom * fraction, 0.5, 0.5, root.width, root.height);
+            camera.animate_zoom(120 * zoom * fraction, 0.5, 0.5,
+                                root.width, root.height, camera.animationDuration);
         }
     }
 
@@ -214,8 +216,7 @@ Item {
         root._heldKeys[command] = true;
         root._ensureTimer();
         if (root._isPanCommand(command)) {
-            // One eased step for a tap; the frame timer cancels it on the first held frame
-            // and takes over continuously.
+            // One smooth step for a tap; a held key keeps adding target steps on the timer.
             const step = input.keyPanStep;
             if (command === "left")
                 camera.animate_pan(step * root.width, 0, camera.animationDuration);

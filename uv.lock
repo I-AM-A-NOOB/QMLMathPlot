@@ -928,10 +928,14 @@ version = "0.2.0"
 source = { editable = "packages/qmlmathplot3d" }
 dependencies = [
     { name = "pyside6" },
+    { name = "qmlmathplot-core" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyside6", specifier = ">=6.12" }]
+requires-dist = [
+    { name = "pyside6", specifier = ">=6.12" },
+    { name = "qmlmathplot-core", editable = "packages/qmlmathplot-core" },
+]
 
 [[package]]
 name = "ruff"
