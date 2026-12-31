@@ -109,4 +109,5 @@ BSD-3-Clause licence. See <https://github.com/sympy/sympy/blob/master/LICENSE> a
 
 The optional matplotlib hand-off depends on matplotlib, which is distributed under the
 matplotlib licence (PSF-based). See
-<https://matplotlib.org/stable/users/project/license.html>.
+<https://matplotlib.org/stable/users/project/license.html>. The bundled Matplotlib style
+sheets are shipped with `qmlmathplot-core` under that package's notice and license.

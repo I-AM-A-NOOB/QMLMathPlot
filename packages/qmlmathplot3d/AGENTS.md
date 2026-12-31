@@ -323,9 +323,10 @@ origin label is omitted once any zero plane is outside the visible cube.  This m
 
 ## Themes (Matplotlib style sheets)
 
-`qmlmathplot3d.themes` mirrors the 2-D package's theme resolver (without depending on it):
-`names()`, `raw()`, `resolve()`, `defaults()`.  Matplotlib's own `.mplstyle` sheets are
-vendored under `qmlmathplot3d/themes/` with `LICENSE.matplotlib`; mapping covers background,
+`qmlmathplot3d.themes` maps the shared resolver in `qmlmathplot_core.themes` onto the 3-D style
+properties: `names()`, `raw()`, `resolve()`, `defaults()`.  Matplotlib's own `.mplstyle` sheets are
+vendored under `qmlmathplot-core/src/qmlmathplot_core/themes/` with `LICENSE.matplotlib` (the
+package-local `qmlmathplot3d/themes/` holds only optional overrides); mapping covers background,
 grid plane (`axes3d.grid` then `axes.grid`), grid/axis/tick colours and widths, tick length,
 text/font sizes, `font.family` (generic families resolved through `font.<family>`),
 `font.weight`, `axes.labelweight` (Qt 1..1000 weights applied to labels/ticks),

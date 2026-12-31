@@ -97,9 +97,9 @@ analytic conic modes, themes, wireframes and adaptive refinement.
 ## Matplotlib-like themes
 
 The default look keeps GeoGebra's layout — three axes through the origin and the z=0 grid
-plane — while using Matplotlib colours, typography and line styles. The style sheets live
-in `qmlmathplot3d/themes/` under Matplotlib's BSD license
-(`themes/LICENSE.matplotlib`).
+plane — while using Matplotlib colours, typography and line styles. The style sheets are
+shared with the 2-D package in `qmlmathplot_core/themes/` under Matplotlib's BSD license
+(`qmlmathplot_core/themes/LICENSE.matplotlib`); `qmlmathplot3d/themes/` holds local overrides.
 
 ```python
 from qmlmathplot3d import themes

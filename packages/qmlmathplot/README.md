@@ -357,8 +357,8 @@ plot.theme = "path/to/any.mplstyle"  # any file in the same format
 plot.available_themes                 # the names, for a host's picker (both demos use one)
 ```
 
-The 26 bundled sheets are Matplotlib's own styles, vendored verbatim into
-`qmlmathplot/themes/*.mplstyle` and converted at load time: Matplotlib's `rcParams` keys are
+The 27 bundled sheets (including `default`) are Matplotlib's own styles, vendored verbatim into
+`qmlmathplot_core/themes/*.mplstyle` and converted at load time: Matplotlib's `rcParams` keys are
 mapped onto this library's property names, and keys describing things this library does not
 have (figure size, dpi, legend, marker styles, …) are ignored. `themes.names()` lists
 them (`"default"` plus the 26 sheets). An unknown name raises `KeyError` and leaves the current
@@ -534,7 +534,7 @@ three import QtWidgets lazily, so a pure-QML host never loads it.
 | CPU fallback | `src/qmlmathplot/qml/CpuCurves.qml` + `pathcurve.py` | `view.renderMode = "cpu"`: one QPainterPath per curve when RHI is unavailable (Qt Quick software backend) |
 | Plot | `src/qmlmathplot/plot.py` | `Plot`: the camera, the curves and the styling the view binds to |
 | View | `src/qmlmathplot/qml/PlotView.qml` (+ `PlotCurves.qml`, `PlotFurniture.qml`, `PlotInput.qml`, `view.py`) | composition: model injection, camera mapping and keyboard focus; curves, furniture and pointer input live in the three child components (one `QQuickRhiItem` pass for all curves) |
-| Themes | `src/qmlmathplot/themes.py` + `themes/` | the vendored Matplotlib style sheets, resolved onto the `Plot`'s properties |
+| Themes | `src/qmlmathplot/themes.py` + `qmlmathplot_core/themes/` | shared Matplotlib style sheets parsed in core, mapped onto the `Plot`'s properties; package-local `themes/` holds custom overrides |
 | Export | `src/qmlmathplot/export.py` | `Plot.savefig()` / `to_image()`: the canvas region rendered offscreen at a pixel size (QtWidgets is imported lazily) |
 | Hand-off | `src/qmlmathplot/mpl.py` | `Plot.to_matplotlib()` / `savefig(backend="matplotlib")`: a sampled second renderer for vector output (samples `Program.numpy`; matplotlib is an optional extra) |
 | Bake | `src/qmlmathplot/qsb.py` | GLSL → `.qsb` (PySide6 ships `qsb.exe`), cached by source hash |

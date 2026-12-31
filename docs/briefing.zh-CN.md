@@ -56,7 +56,7 @@
 | `input.py` | `ViewInput`：键盘开关、步长、可重绑定快捷键 |
 | `overlay.py` | `Annotation`、`Guide` 与两个 list model |
 | `qmlmathplot_core/motion.py` | 2D/3D 共用相机运动：帧时间积分的临界阻尼弹簧；缩放按对数空间并固定屏幕锚点 |
-| `themes.py` | 读取 `themes/*.mplstyle`，映射到 `Plot` 属性 |
+| `themes.py` | 调用 `qmlmathplot_core.themes` 读取共享 `.mplstyle`，映射到 `Plot` 属性 |
 | `qsb.py` | 调 `qsb.exe` 烘焙 `.qsb`；按源码哈希缓存；Windows 隐藏控制台；缓存清理 |
 | `shaderbuild.py` | 读 `shaders/`、展开 `@INCLUDE:common/…@`、替换占位符、校验残留 |
 | `ggb_path.py` | 纯 Python 的 GGB interval path 状态机规范（`IVal`/`Column`/`PathPoint`/`IntervalPath`）；compute shader 镜像它 |
@@ -127,7 +127,7 @@
 - `examples/qmlmathplot/process_calculator.py`：宿主侧 worker 往返 + `--check-isolation`。
 - `examples/qmlmathplot/widget_minimal.py`：QtWidgets 最小用法。
 - `examples/qmlmathplot/minimal.py`：走 `qmlmathplot.app` 的 CLI 窗口。
-- `themes/*.mplstyle`：从 matplotlib 风格表复制/裁剪；`themes.py` 解析。
+- `qmlmathplot_core/themes/*.mplstyle`：从 matplotlib 风格表复制/裁剪；`qmlmathplot_core.themes` 解析，`qmlmathplot` / `qmlmathplot3d` 各自映射。
 
 ## 2. 接口与架构
 

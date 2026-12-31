@@ -1,8 +1,8 @@
 """Shared Qt/QML runtime for QMLMathPlot and QMLMathPlot3D.
 
 Only infrastructure lives here: QSB baking, shader assembly, shared camera-motion primitives,
-and later generic program/export helpers. Neither 2D nor 3D plotting semantics belong in this
-package.
+shared Matplotlib style-sheet parsing, and later generic program/export helpers. Neither 2D
+nor 3D plotting semantics belong in this package.
 """
 from __future__ import annotations
 

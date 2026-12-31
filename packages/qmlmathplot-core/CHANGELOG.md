@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `qmlmathplot_core.themes`: shared Matplotlib `.mplstyle` parser/converter and the vendored
+  style sheets; `qmlmathplot` and `qmlmathplot3d` now keep only their property mappings and
+  optional local override directories.
+
 ## 0.1.0 — 2026-12-31
 
 ### Added

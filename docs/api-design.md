@@ -316,8 +316,8 @@ vector route).
 The style system copies Matplotlib's, because that is where the good defaults live and it
 costs nothing to be compatible with them: a theme is a set of style overrides, and the
 bundled ones are **Matplotlib's own style sheets, vendored verbatim** into
-`qmlmathplot/themes/*.mplstyle` (26 files, redistributed under Matplotlib's BSD license — see
-`themes/LICENSE.matplotlib`), converted at load time.
+`qmlmathplot_core/themes/*.mplstyle` (27 files, redistributed under Matplotlib's BSD license — see
+`qmlmathplot_core/themes/LICENSE.matplotlib`), converted at load time.
 
 ```python
 plot.theme = "ggplot"
