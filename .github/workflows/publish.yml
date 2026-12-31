@@ -14,18 +14,22 @@ name: Publish to PyPI
 # Authentication is PyPI's **trusted publishing**: no API token, no repository secret. Set it up
 # once at https://pypi.org/manage/account/publishing/ (and the same on test.pypi.org) for each
 # project with:
-#   PyPI project name : qmlmathplot / qmlmathplot3d / qmlmathplot-core
+#   PyPI project name : qmlmathplot        -> Environment name: pypi
+#   PyPI project name : qmlmathplot-core   -> Environment name: pypi-core
+#   PyPI project name : qmlmathplot3d      -> Environment name: pypi-3d
 #   Owner             : <your GitHub user or org>
 #   Repository name   : <this repo>
 #   Workflow name     : publish.yml          <- this file's name
-#   Environment name  : pypi                 <- the `environment:` below
+# PyPI requires the (owner, repository, workflow, environment) identity to be unique per
+# project: adding a second project with the same environment reports "has already been
+# registered for a different project name". Keep the existing `pypi` entry for qmlmathplot.
 # For a project that does not exist on PyPI yet, use the "pending publisher" form there; the
 # first successful run creates the project.
 #
 # A manual run goes to **test.pypi.org** by default, so that index needs its own publisher
 # entry — the failure mode when it is missing is `invalid-publisher: valid token, but no
 # corresponding publisher`. The action prints the claims it presented; they must match the
-# entry exactly (`environment: pypi` included, or leave the environment blank on both sides).
+# entry exactly (the environment name included, or leave the environment blank on both sides).
 
 on:
   push:
@@ -53,6 +57,8 @@ permissions:
 jobs:
   build:
     name: Build and test
+    outputs:
+      package: ${{ steps.release.outputs.package }}
     # Windows because that is the platform this library is actually verified on: the shader
     # baker (`qsb`) ships inside the PySide6 wheel and is only confirmed to be there on Windows
     # (see qsb.py), and the GUI tests need a GPU scene graph that no runner has. The artifact is
@@ -126,9 +132,52 @@ jobs:
           path: dist/${{ steps.release.outputs.package }}/
           if-no-files-found: error
 
-  publish:
-    name: Publish to ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'pypi' }}
+  publish-core:
+    name: Publish qmlmathplot-core to ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'PyPI' }}
     needs: build
+    if: needs.build.outputs.package == 'qmlmathplot-core'
+    runs-on: ubuntu-latest
+    environment: pypi-core
+    permissions:
+      id-token: write # the OIDC token that PyPI exchanges for an upload credential
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+                && 'https://test.pypi.org/legacy/'
+                || 'https://upload.pypi.org/legacy/' }}
+
+  publish-3d:
+    name: Publish qmlmathplot3d to ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'PyPI' }}
+    needs: build
+    if: needs.build.outputs.package == 'qmlmathplot3d'
+    runs-on: ubuntu-latest
+    environment: pypi-3d
+    permissions:
+      id-token: write # the OIDC token that PyPI exchanges for an upload credential
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+                && 'https://test.pypi.org/legacy/'
+                || 'https://upload.pypi.org/legacy/' }}
+
+  publish:
+    name: Publish qmlmathplot to ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'PyPI' }}
+    needs: build
+    if: needs.build.outputs.package == 'qmlmathplot'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -141,9 +190,6 @@ jobs:
 
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          # A tag push always goes to PyPI; a manual run defaults to TestPyPI so a release can
-          # be rehearsed (install it with
-          #   pip install -i https://test.pypi.org/simple/ qmlmathplot ).
           repository-url: >-
             ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
                 && 'https://test.pypi.org/legacy/'

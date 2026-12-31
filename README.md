@@ -843,9 +843,17 @@ measurement that settled each one). The Qt/packaging ones that shaped the code:
 
 Authentication is PyPI's **trusted publishing** (OIDC) — no API token, no repository secret.
 Configure it once at <https://pypi.org/manage/account/publishing/> (and the same on
-test.pypi.org) with the owner, the repository name, the workflow file name `publish.yml` and the
-environment `pypi`. A project that does not exist on PyPI yet uses the "pending publisher" form
-there and is created by the first successful run. Running the workflow manually
+test.pypi.org) with the owner, the repository name, the workflow file name `publish.yml`, and
+the environment name:
+- `qmlmathplot` → `pypi`
+- `qmlmathplot-core` → `pypi-core`
+- `qmlmathplot3d` → `pypi-3d`
+
+PyPI requires the (owner, repository, workflow, environment) tuple to be unique per project;
+reusing one environment for a second project fails with *"A pending trusted publisher matching
+this configuration has already been registered for a different project name"*. A project that
+does not exist on PyPI yet uses the "pending publisher" form there and is created by the first
+successful run. Running the workflow manually
 (*Actions → Publish to PyPI → Run workflow*) publishes to TestPyPI by default, so a release can
 be rehearsed:
 
