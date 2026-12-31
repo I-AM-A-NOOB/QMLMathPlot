@@ -32,7 +32,14 @@ shared QSB/shader runtime is `packages/qmlmathplot-core`, and the 3D package is
 `qmlmathplot3d` depends only on PySide6 and does not depend on the 2D package or core.
 Build one distribution with `uv build --package qmlmathplot` (or `qmlmathplot-core`,
 `qmlmathplot3d`); `uv sync --all-packages --group dev` installs the workspace for
-development. Publish `qmlmathplot-core` before a `qmlmathplot` release that requires it.
+ development. Publish `qmlmathplot-core` before a `qmlmathplot` release that requires it.
+
+## Naming convention
+
+In documentation and discussion, `qmp` abbreviates QMLMathPlot, `qmp3d` abbreviates
+QMLMathPlot3D, and `qmp-core` abbreviates the shared core. Package names, import names
+and the CLI entry point keep their full names: `qmlmathplot`, `qmlmathplot3d`,
+`qmlmathplot-core`.
 
 ## QMLMathPlot3D
 

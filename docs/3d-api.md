@@ -1,8 +1,10 @@
 # QMLMathPlot3D API and architecture (0.2)
 
 This document is the layer contract for `qmlmathplot3d`. The design mirrors
-[QMLMathPlot's MVVM](api.md): a Qt-independent geometry layer, a model layer of
-QObjects, a QtQuick3D view-model, a QML view, and hosts that own parsing.
+ [QMLMathPlot's MVVM](api.md): a Qt-independent geometry layer, a model layer of
+ QObjects, a QtQuick3D view-model, a QML view, and hosts that own parsing.
+ Throughout the docs, `qmp3d` abbreviates QMLMathPlot3D and `qmp` abbreviates QMLMathPlot;
+ Python package and import names remain `qmlmathplot3d` and `qmlmathplot`.
 
 ## Layers
 
