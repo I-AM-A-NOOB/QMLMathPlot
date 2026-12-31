@@ -106,13 +106,13 @@ Item {
     function _keyStep(command, fraction) {
         var camera = root._camera();
         if (command === "rotateLeft")
-            camera.animate_orbit(root._keyOrbitStep * fraction, 0);
-        else if (command === "rotateRight")
             camera.animate_orbit(-root._keyOrbitStep * fraction, 0);
+        else if (command === "rotateRight")
+            camera.animate_orbit(root._keyOrbitStep * fraction, 0);
         else if (command === "rotateUp")
-            camera.animate_orbit(0, -root._keyOrbitStep * fraction);
-        else if (command === "rotateDown")
             camera.animate_orbit(0, root._keyOrbitStep * fraction);
+        else if (command === "rotateDown")
+            camera.animate_orbit(0, -root._keyOrbitStep * fraction);
         else if (command === "panLeft")
             camera.animate_pan_pixels(-root._keyPanStep * root.width * fraction, 0);
         else if (command === "panRight")
@@ -143,13 +143,13 @@ Item {
         var yaw = 0;
         var pitch = 0;
         if (root._heldKeys.rotateLeft)
-            yaw += 1;
-        if (root._heldKeys.rotateRight)
             yaw -= 1;
+        if (root._heldKeys.rotateRight)
+            yaw += 1;
         if (root._heldKeys.rotateUp)
-            pitch -= 1;
-        if (root._heldKeys.rotateDown)
             pitch += 1;
+        if (root._heldKeys.rotateDown)
+            pitch -= 1;
         if (yaw !== 0 && pitch !== 0) {
             yaw *= Math.SQRT1_2;
             pitch *= Math.SQRT1_2;

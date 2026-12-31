@@ -296,13 +296,13 @@ def test_keyboard_orbits_zooms_and_resets(app: QApplication) -> None:
         _focus(quick)
         QTest.keyClick(quick, Qt.Key.Key_Right)
         _wait_stopped(camera)
-        assert camera.yaw == pytest.approx(18.0)
+        assert camera.yaw == pytest.approx(38.0)
         assert camera.pitch == pytest.approx(24.0)
         assert _target(camera) == pytest.approx((0.0, 0.0, 0.0))
 
         QTest.keyClick(quick, Qt.Key.Key_Up)
         _wait_stopped(camera)
-        assert camera.pitch == pytest.approx(14.0)
+        assert camera.pitch == pytest.approx(34.0)
         QTest.keyClick(quick, Qt.Key.Key_Down)
         _wait_stopped(camera)
         assert camera.pitch == pytest.approx(24.0)
@@ -349,7 +349,7 @@ def test_focusing_the_widget_enables_the_keyboard(app: QApplication) -> None:
         before_yaw = camera.yaw
         QTest.keyClick(quick, Qt.Key.Key_Right)
         _wait_stopped(camera)
-        assert camera.yaw == pytest.approx(before_yaw - 10.0)
+        assert camera.yaw == pytest.approx(before_yaw + 10.0)
     finally:
         _close(widget, app)
 
@@ -370,7 +370,7 @@ def test_held_arrow_rotates_continuously_without_os_repeat_delay(
         settled_yaw = camera.yaw
         QTest.qWait(120)
         QApplication.processEvents()
-        assert held_yaw < start_yaw - 20.0, "holding Right did not keep orbiting"
+        assert held_yaw > start_yaw + 20.0, "holding Right did not keep orbiting"
         assert camera.yaw == pytest.approx(settled_yaw, abs=1e-9), \
             "the view kept orbiting after key release"
     finally:
