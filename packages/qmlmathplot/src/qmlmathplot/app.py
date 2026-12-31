@@ -17,18 +17,83 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
 
+from qmlmathplot_core.qtapp import ensure_app, launch_window
+
 from .plot import Plot
+from .protocol import ProgramSource
 from .view import normalise_render_mode, qml_component_path, register_qml_types
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .widget import MathPlotWidget
+
+__all__ = ["BACKENDS", "DEFAULT_EXPRESSION", "build_parser", "main", "show_plot"]
 
 # Valid QSG_RHI_BACKEND values (Qt 6); unset = Qt default (d3d11 on Windows)
 BACKENDS = ("d3d11", "d3d12", "vulkan", "metal", "opengl", "null")
 
 DEFAULT_EXPRESSION = "sin(x)"
+
+
+def _sympy_source() -> ProgramSource:
+    """The optional SymPy calculator for the string-expression convenience entry points."""
+    try:
+        from .calc import SymPyProgramSource
+    except ImportError as exc:
+        raise RuntimeError(
+            "showing an expression needs the calculator extra: pip install 'qmlmathplot[calc]'"
+        ) from exc
+    return SymPyProgramSource()
+
+
+def show_plot(
+    expression: str | None = DEFAULT_EXPRESSION,
+    *,
+    program_source: ProgramSource | None = None,
+    title: str | None = None,
+    width: int = 900,
+    height: int = 600,
+    block: bool | None = None,
+    **widget_options: object,
+) -> MathPlotWidget:
+    """Open a standalone :class:`MathPlotWidget` window with one expression.
+
+    This is a small script/demo launcher, not a pyplot compatibility layer: it keeps no
+    global current figure, returns the widget when control stays with the caller, and all
+    options other than ``title`` / ``width`` / ``height`` / ``block`` are forwarded to
+    :class:`MathPlotWidget`.  The underlying ``Plot`` remains reachable as ``widget.plot``.
+
+    ``block=None`` runs the Qt event loop only when the launcher created the application;
+    an existing host event loop receives the widget immediately.  Passing a string needs
+    the optional ``qmlmathplot[calc]`` extra unless ``program_source`` is supplied.
+    """
+    if program_source is None and expression is not None:
+        program_source = _sympy_source()
+    from PySide6.QtCore import QCoreApplication
+
+    created_app = QCoreApplication.instance() is None
+    app = ensure_app(widgets=True)
+    from .widget import MathPlotWidget
+
+    widget = MathPlotWidget(
+        expression,
+        program_source=program_source,
+        **widget_options,  # type: ignore[arg-type]
+    )
+    widget.resize(int(width), int(height))
+    launch_window(
+        widget,
+        app=app,
+        created_app=created_app,
+        block=block,
+        title=title or f"QMLMathPlot — {expression or ''}",
+    )
+    return widget
 
 
 def build_parser() -> argparse.ArgumentParser:

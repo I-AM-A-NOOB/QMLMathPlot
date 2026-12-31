@@ -17,7 +17,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 
 from . import themes
 from .camera import Camera3D
@@ -315,6 +315,46 @@ class Plot3D(QObject):
     @Slot()
     def clear_objects(self) -> None:
         self._objects.clear()
+
+    # --------------------------------------------------------------- export
+    @Slot(result="QVariant")
+    def to_image(
+        self,
+        *,
+        width: float | None = None,
+        height: float | None = None,
+        dpi: float = 1.0,
+        transparent: bool = False,
+    ) -> QImage:
+        """Export this scene offscreen and return the grabbed image in device pixels.
+
+        ``width`` / ``height`` default to the live viewport at its devicePixelRatio;
+        ``dpi`` multiplies both.  The camera target/orientation and the live background are
+        restored before returning.
+        """
+        from .export import render
+
+        return render(
+            self,
+            width=width,
+            height=height,
+            dpi=dpi,
+            transparent=transparent,
+        )
+
+    @Slot(str)
+    def savefig(self, path: str, *, backend: str = "qt", **kwargs: object) -> None:
+        """Write the offscreen render to ``path`` (the format follows the suffix).
+
+        Only ``backend="qt"`` is implemented for 3-D today; a Matplotlib hand-off is not
+        part of this package yet.
+        """
+        if backend != "qt":
+            raise ValueError(
+                f'backend must be "qt" for QMLMathPlot3D, got {backend!r}'
+            )
+        if not self.to_image(**kwargs).save(str(path)):  # type: ignore[arg-type]
+            raise OSError(f"could not write the export to {path!r}")
 
     # -------------------------------------------------------------- theme
     @Property(str, notify=themeChanged)

@@ -57,3 +57,4 @@ own worker process). `qmlmathplot[calc]` is needed for text input in-process and
 - `examples/qmlmathplot/process_calculator.py` — calculator in a separate process, with `--check-isolation`.
 - `examples/qmlmathplot/widget_minimal.py` — `MathPlotWidget` in a QtWidgets layout.
 - `examples/qmlmathplot3d/explorer_qtquick.py` — 3-D explorer with adaptive surfaces, implicit surfaces, curves and analytic quadrics.
+- `examples/qmlmathplot3d/widget_minimal.py` — `MathPlot3DWidget` in a QtWidgets layout.

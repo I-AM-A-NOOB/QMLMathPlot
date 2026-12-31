@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QImage
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
@@ -29,9 +30,9 @@ class MathPlot3DWidget(QWidget):
         self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         self._quick.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFocusProxy(self._quick)
+        # An injected model is host-owned (as in MathPlotWidget); only a default model
+        # created here belongs to the widget.
         self._plot = plot if plot is not None else Plot3D(self)
-        if self._plot.parent() is None:
-            self._plot.setParent(self)
         self._quick.setSource(QUrl.fromLocalFile(qml_component_path()))
         if self._quick.status() is not QQuickWidget.Status.Ready:
             raise RuntimeError(
@@ -53,6 +54,14 @@ class MathPlot3DWidget(QWidget):
     @property
     def camera(self):
         return self._plot.camera
+
+    def to_image(self, **kwargs: object) -> QImage:
+        """Render this widget's scene offscreen; see :meth:`Plot3D.to_image`."""
+        return self._plot.to_image(**kwargs)  # type: ignore[arg-type]
+
+    def savefig(self, path: str, *, backend: str = "qt", **kwargs: object) -> None:
+        """Write the offscreen render to ``path``; see :meth:`Plot3D.savefig`."""
+        self._plot.savefig(path, backend=backend, **kwargs)  # type: ignore[arg-type]
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().resizeEvent(event)

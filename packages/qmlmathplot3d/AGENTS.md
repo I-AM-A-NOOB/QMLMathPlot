@@ -566,6 +566,26 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
 - The explorer exposes circle, ellipse (``a, b``), hyperbola (``a, b``) and parabola
   (``p``) modes; ellipse uses the same analytic path and `clip_operations` clipping.
 
+## Launchers, widget and offscreen export
+
+- `qmlmathplot3d.app.show_plot(plot_or_mesh)` and `show_surface(fn)` are thin standalone
+  window launchers (no global current scene; no expression parser / SymPy). `show_surface`
+  accepts an ordinary Python callable, uses `regular_surface` by default and
+  `adaptive_surface` with `adaptive=True`.
+- `MathPlot3DWidget(plot=...)` does not reparent an injected model (matches 2-D
+  `MathPlotWidget`); only a default model created by the widget is parented to it. This is
+  required so export's temporary widget cannot destroy the caller's scene.
+- `Plot3D.to_image/savefig` and `MathPlot3DWidget.to_image/savefig` (in `export.render`)
+  use a hidden `MathPlot3DWidget` + `QQuickWidget` with `WA_DontShowOnScreen`; the shared
+  `qmlmathplot_core.offscreen.grab_quick_widget` waits/grab; only the camera viewport and
+  background are borrowed and restored. QtQuick3D renders in the hidden quick widget on
+  this setup (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` is
+  deliberately rejected until an mplot3d hand-off exists.
+- `qmlmathplot_core.qtapp.ensure_app/launch_window/require_widget_app` unify the
+  `QApplication` lifecycle across both packages. Export still refuses a bare
+  `QGuiApplication` before constructing a QWidget (Qt would abort).
+- `examples/qmlmathplot3d/widget_minimal.py` is the minimal QtWidgets host demo.
+
 ## Clipping cube
 
 - `meshclip.clip_mesh()` applies GGB's clipping-cube idea to analytic quadric meshes

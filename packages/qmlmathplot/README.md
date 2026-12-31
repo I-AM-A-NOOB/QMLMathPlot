@@ -125,7 +125,23 @@ uv run qmlmathplot --backend d3d11 "sin(1/x)"    # force a specific backend
 uv run qmlmathplot --msaa 2 "sin(1/x)"          # smaller MSAA target
 python examples/qmlmathplot/widget_minimal.py               # QtWidgets host
 python examples/qmlmathplot/process_calculator.py           # calculator in its own process
+python examples/qmlmathplot3d/widget_minimal.py             # 3-D QtWidgets host
 ```
+
+The few-line script launcher is `qmlmathplot.show_plot`:
+
+```python
+from qmlmathplot import show_plot
+
+show_plot("sin(x)")                  # creates the window and runs the event loop
+widget = show_plot("sin(x)", block=False)   # an existing host keeps its event loop
+```
+
+`qmlmathplot3d` has the matching launchers `show_plot(plot_or_mesh)` and
+`show_surface(callable)` (`qmlmathplot3d.app`); they accept Python geometry and do not add
+an expression parser or SymPy dependency to the 3-D package. `Plot` / `Plot3D` remain the
+full customisation API behind the widget's `.plot`; no pyplot compatibility layer is
+provided.
 
 Examples are split by package: `examples/qmlmathplot/` for this 2-D package and
 `examples/qmlmathplot3d/` for QMLMathPlot3D. In the 2-D folder, `minimal.py` is the

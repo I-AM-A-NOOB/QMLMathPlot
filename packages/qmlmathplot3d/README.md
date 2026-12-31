@@ -88,11 +88,29 @@ QtWidgets layouts and exposes `.plot`.
 
 ```bash
 uv run python examples/qmlmathplot3d/explorer_qtquick.py
+uv run python examples/qmlmathplot3d/widget_minimal.py
 ```
 
 The explorer is a host demo: it parses text with SymPy, generates geometry, and injects a
 `Plot3D` into `Plot3DView`. It supports explicit, implicit, parametric, curve and four
 analytic conic modes, themes, wireframes and adaptive refinement.
+
+## Launcher, QtWidgets and export
+
+```python
+from qmlmathplot3d import show_plot, show_surface
+
+show_surface(lambda x, y: x * x - y * y)          # standalone window; no SymPy
+widget = show_plot(plot_or_mesh, block=False)    # existing host: returns MathPlot3DWidget
+```
+
+`qmlmathplot3d.app` is a small script/demo launcher, not a Matplotlib frontend; `Plot3D`
+and `MathPlot3DWidget.plot` remain the full customisation API. `MathPlot3DWidget` and
+`Plot3D` expose `to_image()` / `savefig()` for offscreen rendering (raster Qt backend;
+`savefig(..., backend="matplotlib")` is not implemented yet). A `QApplication` is required
+for widgets and offscreen export; `qmlmathplot_core.qtapp` and
+`qmlmathplot_core.offscreen` share the application lifecycle and paint-wait mechanics with
+QMLMathPlot.
 
 ## Matplotlib-like themes
 

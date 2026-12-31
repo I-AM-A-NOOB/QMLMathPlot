@@ -6,6 +6,9 @@
 - `qmlmathplot_core.themes`: shared Matplotlib `.mplstyle` parser/converter and the vendored
   style sheets; `qmlmathplot` and `qmlmathplot3d` now keep only their property mappings and
   optional local override directories.
+- `qmlmathplot_core.qtapp` and `qmlmathplot_core.offscreen`: lazy Qt application lifecycle
+  helpers (`ensure_app`, `require_widget_app`, `launch_window`) and shared hidden-widget
+  paint-wait/readback helpers used by both packages' launchers and offscreen exports.
 
 ## 0.1.0 — 2026-12-31
 

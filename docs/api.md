@@ -146,6 +146,26 @@ to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
   (`backend="matplotlib"`; `.svg`/`.pdf` work, needs the `[matplotlib]` extra).
 - `to_matplotlib` samples each curve's `Program.numpy`; implicit curves are skipped (a
   polyline cannot represent a level set). No SymPy is involved.
+- Both the Qt offscreen wait/grabbing and the `QApplication` lifecycle checks are shared
+  with QMLMathPlot3D through `qmlmathplot_core.offscreen` and `qmlmathplot_core.qtapp`.
+
+### Standalone launcher
+
+```python
+from qmlmathplot.app import show_plot   # also available as qmlmathplot.show_plot
+
+widget = show_plot("sin(x)", theme="ggplot", block=False)
+```
+
+`show_plot(expression, *, program_source=None, title=None, width=900, height=600,
+block=None, **widget_options)` is a small script/demo launcher, **not** a pyplot frontend:
+it keeps no global current figure, returns the `MathPlotWidget`, and forwards remaining
+options to it. `block=None` runs the Qt event loop only when the launcher created the
+application; an existing host event loop receives the widget immediately. A string
+expression needs the optional `qmlmathplot[calc]` extra unless `program_source` is supplied.
+The existing `MathPlotWidget`/`Plot` model remains the full customisation API and is
+reachable as `widget.plot`. Qt application creation is shared with QMLMathPlot3D via
+`qmlmathplot_core.qtapp.ensure_app()`.
 
 ## `Camera`
 
@@ -218,6 +238,12 @@ Properties/methods: `plot`, `curve`, `expression`, `error`, `line_width`, `curve
 `to_image(**kwargs)`, `savefig(path, backend="qt", **kwargs)`.
 `to_image`/`savefig` inherit the widget's `render_mode` for the Qt backend; an explicit
 `render_mode=` still wins. Signals: `expressionChanged`, `errorChanged`.
+
+## `MathPlotWidget` and launcher examples
+
+`examples/qmlmathplot/widget_minimal.py` embeds `MathPlotWidget` in a QtWidgets layout;
+`qmlmathplot.app.show_plot()` is the few-line script launcher. The widget exposes `.plot`
+for curves, annotations, themes and other customisations.
 
 ## QML `PlotView`
 

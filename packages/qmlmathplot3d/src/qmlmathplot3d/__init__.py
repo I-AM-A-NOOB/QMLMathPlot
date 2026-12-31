@@ -19,6 +19,7 @@ __version__ = "0.2.0"
 
 if TYPE_CHECKING:
     from . import themes
+    from .app import show_plot, show_surface
     from .axes import (
         axes_labels,
         axes_meshes,
@@ -87,6 +88,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "__version__",
+    "show_plot",
+    "show_surface",
     "themes",
     # geometry: meshes and surfaces
     "CurveView3D",
@@ -150,6 +153,8 @@ __all__ = [
 ]
 
 _LAZY: dict[str, tuple[str, str | None]] = {
+    "show_plot": (".app", "show_plot"),
+    "show_surface": (".app", "show_surface"),
     "themes": (".themes", None),
     "Camera3D": (".camera", "Camera3D"),
     "Plot3D": (".scene", "Plot3D"),

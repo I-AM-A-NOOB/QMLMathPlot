@@ -14,12 +14,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
+
+from qmlmathplot_core.offscreen import drain_deferred_deletes, grab_quick_widget
+from qmlmathplot_core.qtapp import require_widget_app
 
 if TYPE_CHECKING:  # pragma: no cover - typing only; the real imports stay lazy
     from PySide6.QtQuickWidgets import QQuickWidget
-    from PySide6.QtWidgets import QApplication
 
     from .plot import Plot
 
@@ -39,22 +41,6 @@ def _pair(value: Sequence[float], name: str) -> tuple[float, float]:
     return lo, hi
 
 
-def _widgets() -> tuple[type[QApplication], type[QQuickWidget]]:
-    """The QtWidgets classes the export needs, or a clear error when they are not usable."""
-    try:
-        from PySide6.QtQuickWidgets import QQuickWidget
-        from PySide6.QtWidgets import QApplication
-    except ImportError as exc:  # pragma: no cover - both ship with PySide6
-        raise RuntimeError("exporting needs QtWidgets/QtQuickWidgets (PySide6)") from exc
-    if not isinstance(QApplication.instance(), QApplication):
-        # Creating a QWidget under a bare QGuiApplication aborts the process inside Qt (and
-        # `QApplication.instance()` *is* the QGuiApplication there), so this has to be refused
-        # before the offscreen widget is touched.
-        raise RuntimeError(
-            "exporting needs a QApplication: the offscreen render uses a QQuickWidget; "
-            "create one (MathPlotWidget does it for you) or use a widgets host"
-        )
-    return QApplication, QQuickWidget
 
 
 def render(
@@ -91,13 +77,21 @@ def render(
         if value is not None and not float(value) > 0:
             raise ValueError(f"{name} must be positive, got {value!r}")
 
-    _app, quick_widget = _widgets()
+    require_widget_app(
+        context="exporting",
+        hint=(
+            "the offscreen render uses a QQuickWidget; create one (MathPlotWidget does it "
+            "for you) or use a widgets host"
+        ),
+    )
+    from PySide6.QtQuickWidgets import QQuickWidget as quick_widget
+
     from .view import qml_component_path, register_qml_types
 
     # Finish deletion of previous offscreen widgets before creating this one.  Otherwise the
-    # deferred deletes run during the three processEvents() calls below, delaying this
-    # widget's first paint under load and leaving grabFramebuffer() with a stale frame.
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    # deferred deletes run during the paint wait below, delaying this widget's first paint
+    # under load and leaving grabFramebuffer() with a stale frame.
+    drain_deferred_deletes()
     register_qml_types()
     camera = plot.camera
     live = (camera.centre.x(), camera.centre.y(), camera.scale_x, camera.scale_y)
@@ -167,9 +161,7 @@ def render(
         camera.set_view(centre[0], centre[1], scale[0], scale[1])
         # Let QML's Canvas-based furniture (grid, guides) handle its queued paint before the
         # synchronous readback; the scene-graph items are already ready, Canvas is not.
-        for _ in range(3):
-            QCoreApplication.processEvents()
-        image = widget.grabFramebuffer()
+        image = grab_quick_widget(widget, settle_rounds=3)
     finally:
         # Restore before the event loop runs again, so no live view repaints the export state.
         camera.set_view(live[0], live[1], live[2], live[3])
@@ -177,7 +169,7 @@ def render(
         plot.background = background
         widget.hide()
         widget.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        drain_deferred_deletes()
 
     if image.size() != QSize(device[0], device[1]):
         # At a fractional devicePixelRatio the offscreen widget can land within one pixel of the

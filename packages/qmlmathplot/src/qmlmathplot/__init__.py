@@ -56,6 +56,7 @@ Design notes: ``docs/api-design.md``.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # only for type checkers; at runtime the module-level __getattr__ is used
+    from .app import show_plot
     from .camera import HOME_SIZE, HOME_VIEW, Camera, nice_ticks
     from .curve import Curve, CurveListModel, ImplicitCurve
     from .input import ViewInput
@@ -89,6 +90,7 @@ __all__ = [
     "QML_MINOR",
     "QML_URI",
     "register_qml_types",
+    "show_plot",
     "ViewInput",
 ]
 
@@ -118,6 +120,7 @@ _LAZY: dict[str, tuple[str, str | None]] = {
     "QML_MINOR": (".view", "QML_MINOR"),
     "QML_URI": (".view", "QML_URI"),
     "register_qml_types": (".view", "register_qml_types"),
+    "show_plot": (".app", "show_plot"),
     "ViewInput": (".input", "ViewInput"),
 }
 
