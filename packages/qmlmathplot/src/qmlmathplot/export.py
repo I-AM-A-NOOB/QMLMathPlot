@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 
 if TYPE_CHECKING:  # pragma: no cover - typing only; the real imports stay lazy
@@ -94,6 +94,10 @@ def render(
     _app, quick_widget = _widgets()
     from .view import qml_component_path, register_qml_types
 
+    # Finish deletion of previous offscreen widgets before creating this one.  Otherwise the
+    # deferred deletes run during the three processEvents() calls below, delaying this
+    # widget's first paint under load and leaving grabFramebuffer() with a stale frame.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     register_qml_types()
     camera = plot.camera
     live = (camera.centre.x(), camera.centre.y(), camera.scale_x, camera.scale_y)
@@ -173,6 +177,7 @@ def render(
         plot.background = background
         widget.hide()
         widget.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     if image.size() != QSize(device[0], device[1]):
         # At a fractional devicePixelRatio the offscreen widget can land within one pixel of the
