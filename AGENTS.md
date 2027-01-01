@@ -1583,5 +1583,22 @@ the full step budget in both directions plus both windows.
     The script updates/validates every derived file's `modified YYYY-MM-DD` header, the
     `THIRD_PARTY_NOTICES.md` "Latest modification" line, and `license-files` in
     `pyproject.toml`. EUPL 1.2 Article 5 wants the modification notice and date on the
-    derivative itself; a "see Git history" pointer is not a substitute (the wheel/sdist has
+    derivative itself; a "See Git history" pointer is not a substitute (the wheel/sdist has
     no `.git`). Use the date of the latest modification, not the first GeoGebra import.
+
+83. **Offscreen exports keep one process-wide hidden `QQuickWidget` and target model.**
+    Symptom: repeated `to_image()`/`savefig()` exports intermittently produced blank frames
+    and QML errors such as `Cannot read property 'zoomEnabled' of undefined`, even though
+    the Python model was valid. Cause: after a temporarily created `Plot`/`Plot3D` is
+    destroyed, PySide6 can recycle its C++ address for a new object while QML still holds
+    the old wrapper; QML then reads the new object through the stale wrapper. Recreating an
+    offscreen `QQuickWidget` per export also accumulates memory (a 2-D loop reached ~2.7 GB
+    RSS after 50 exports, at ~140 ms/export). Fix: `export.render` in both packages keeps
+    one hidden `QQuickWidget` and one long-lived target model, copies each caller's
+    style/camera/curves/objects/annotations/guides into it, and reuses target child
+    objects/rows so QML never sees a destroyed wrapper. Caller models are no longer
+    borrowed or mutated. The host is destroyed through `aboutToQuit` and `atexit` (deferred
+    delete alone is not enough at interpreter exit). Cost on Windows: after the first
+    export ~120 MB RSS in 2D and ~190 MB in 3D; later exports are ~20-25 ms each. Live
+    `QQuickView`/`QQuickWidget` hosts that swap and destroy their own model objects remain
+    outside this fix.

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Repeated offscreen `to_image()` / `savefig()` exports no longer intermittently produce
+  blank frames or QML property errors when temporary 2-D or 3-D models are destroyed
+  between calls. Exports now copy into a process-wide hidden host, so caller models are
+  left untouched.
+- Repeated exports reuse the offscreen Qt Quick/RHI host instead of creating and
+  destroying a `QQuickWidget` per image, removing the associated memory growth and
+  lowering steady-state export time to roughly 20–25 ms per image.
+
+### Changed
+- The first offscreen export in a process now retains the hidden Qt Quick/RHI host
+  (about 120 MB RSS in 2-D and 190 MB in 3-D on Windows) for the life of the process.
+
 ## 0.8.3 — 2026-12-31
 
 ### Added

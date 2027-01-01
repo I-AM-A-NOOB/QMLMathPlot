@@ -573,13 +573,14 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   accepts an ordinary Python callable, uses `regular_surface` by default and
   `adaptive_surface` with `adaptive=True`.
 - `MathPlot3DWidget(plot=...)` does not reparent an injected model (matches 2-D
-  `MathPlotWidget`); only a default model created by the widget is parented to it. This is
-  required so export's temporary widget cannot destroy the caller's scene.
+  `MathPlotWidget`); only a default model created by the widget is parented to it.
 - `Plot3D.to_image/savefig` and `MathPlot3DWidget.to_image/savefig` (in `export.render`)
-  use a hidden `MathPlot3DWidget` + `QQuickWidget` with `WA_DontShowOnScreen`; the shared
-  `qmlmathplot_core.offscreen.grab_quick_widget` waits/grab; only the camera viewport and
-  background are borrowed and restored. QtQuick3D renders in the hidden quick widget on
-  this setup (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` is
+  use one process-wide hidden `QQuickWidget` and long-lived target `Plot3D`, copying each
+  caller's style, camera, objects, meshes and wireframes into it (the PySide6 wrapper
+  rationale is 2-D AGENTS item 83); the shared
+  `qmlmathplot_core.offscreen.grab_quick_widget` waits/grab; the caller's camera and
+  background are untouched. QtQuick3D renders in the hidden quick widget on this setup
+  (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` is
   deliberately rejected until an mplot3d hand-off exists.
 - `qmlmathplot_core.qtapp.ensure_app/launch_window/require_widget_app` unify the
   `QApplication` lifecycle across both packages. Export still refuses a bare

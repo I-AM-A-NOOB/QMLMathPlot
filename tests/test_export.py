@@ -454,3 +454,17 @@ def test_an_unsupported_expression_exports_through_the_cpu_curve_plotter(
     plot = _plot("x/(1+x^2)")
     image = plot.to_image()
     assert _hue(image, "blue"), "the CPU CurvePlotter path is missing from the export"
+
+
+def test_repeated_exports_survive_destroyed_source_plots(app: QApplication) -> None:
+    """Each export may use and free its own Plot without the offscreen view going stale.
+
+    PySide6 can hand QML a recycled wrapper when a wrapped QObject is deleted and its C++ address
+    is reused. The export host keeps its own model and copies each caller into it, so temporary
+    source models can be destroyed between renders.
+    """
+    for index in range(40):
+        plot = _plot("x**2/4+y**2/3-1" if index % 2 == 0 else "x**2/4-y**2/3-1")
+        image = plot.to_image(width=96, height=64)
+        del plot
+        assert _lit_rows(image), f"export {index} was blank"

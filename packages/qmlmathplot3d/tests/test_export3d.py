@@ -135,6 +135,16 @@ def test_savefig_and_widget_forwarding(app, tmp_path) -> None:
         plot.savefig(str(tmp_path / "missing" / "x.png"), width=100, height=100)
 
 
+def test_repeated_exports_survive_destroyed_source_plots(app) -> None:
+    """Temporary Plot3D sources can be destroyed between exports."""
+    for index in range(30):
+        plot = _plot()
+        plot.camera.yaw = 20.0 + index
+        image = plot.to_image(width=240, height=160)
+        del plot
+        assert _non_background(image) > 60, f"export {index} was empty"
+
+
 def test_a_pure_qml_host_gets_a_clear_error() -> None:
     script = (
         "import sys\n"
