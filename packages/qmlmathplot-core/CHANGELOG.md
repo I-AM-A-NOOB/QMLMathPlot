@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.1 — 2027-01-02
+## 0.2.0 — 2027-01-02
+
+This minor release supersedes the incorrectly numbered `0.1.1` patch release (identical
+API; keep the older build yanked/superseded).
 
 ### Added
 - `qmlmathplot_core.themes`: shared Matplotlib `.mplstyle` parser/converter and the vendored

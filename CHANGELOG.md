@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.8.4 — 2027-01-02
+## 0.9.0 — 2027-01-02
+
+This minor release supersedes the incorrectly numbered `0.8.4` patch release (identical
+API; keep the older build yanked/superseded).
 
 ### Added
 - `qmlmathplot.app.show_plot` standalone launcher and shared `qmlmathplot_core.qtapp` /

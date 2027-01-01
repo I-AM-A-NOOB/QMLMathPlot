@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.2.1 — 2027-01-02
+## 0.3.0 — 2027-01-02
+
+This minor release supersedes the incorrectly numbered `0.2.1` patch release (identical
+API; keep the older build yanked/superseded).
 
 ### Added
 - Standalone `show_plot` / `show_surface` launchers and `Plot3D` / `MathPlot3DWidget`
@@ -18,7 +21,7 @@
   destroyed between calls and lowering steady-state export time.
 
 ### Changed
-- Requires `qmlmathplot-core>=0.1.1`.
+- Requires `qmlmathplot-core>=0.2.0`.
 
 ## 0.2.0 — 2026-12-31
 
