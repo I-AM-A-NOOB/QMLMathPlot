@@ -16,6 +16,7 @@ from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+
 from qmlmathplot3d import MathPlot3DWidget, register_qml_types
 
 pytestmark = pytest.mark.gui

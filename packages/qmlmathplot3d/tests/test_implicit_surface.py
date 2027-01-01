@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+
 from qmlmathplot3d import implicit_resolution, implicit_surface
 
 

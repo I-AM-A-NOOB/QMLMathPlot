@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 import pytest
+
 from qmlmathplot3d import (
     CURVE_LONGITUDE_MAX,
     CURVE_TUBE_SIDES,

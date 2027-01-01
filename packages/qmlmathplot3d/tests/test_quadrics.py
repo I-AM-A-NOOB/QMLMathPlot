@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 import pytest
+
 from qmlmathplot3d import (
     CurveView3D,
     calc_sphere_longitudes,

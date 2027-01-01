@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+
 from qmlmathplot3d import (
     Camera3D,
     LineMesh,
@@ -452,6 +453,7 @@ def test_plot3d_view_and_widget_render_offscreen(app) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication
+
     from qmlmathplot3d import MathPlot3DWidget
 
     assert isinstance(QApplication.instance(), QApplication)

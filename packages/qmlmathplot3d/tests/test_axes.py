@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 import pytest
+
 from qmlmathplot3d import (
     axes_labels,
     axes_meshes,
