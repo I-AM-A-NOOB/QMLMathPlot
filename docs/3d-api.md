@@ -1,4 +1,4 @@
-# QMLMathPlot3D API and architecture (0.2)
+# QMLMathPlot3D API and architecture (0.2.1)
 
 This document is the layer contract for `qmlmathplot3d`. The design mirrors
  [QMLMathPlot's MVVM](api.md): a Qt-independent geometry layer, a model layer of

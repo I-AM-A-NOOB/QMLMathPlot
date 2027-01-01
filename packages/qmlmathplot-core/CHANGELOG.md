@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2027-01-02
 
 ### Added
 - `qmlmathplot_core.themes`: shared Matplotlib `.mplstyle` parser/converter and the vendored

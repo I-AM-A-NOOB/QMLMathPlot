@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 — 2027-01-02
+
+### Added
+- Standalone `show_plot` / `show_surface` launchers and `Plot3D` / `MathPlot3DWidget`
+  offscreen `to_image()` and `savefig()`.
+- Optional Matplotlib hand-off (`Plot3D.to_matplotlib()`, `savefig(backend="matplotlib")`)
+  with camera-orientation/FOV mapping, clipping, origin axes and z=0 grid furniture,
+  wireframes and implicit meshes exported through their existing `SurfaceMesh`es; the
+  `matplotlib`/`mpl` extras install the optional dependency.
+- Shared Matplotlib style-sheet loading through `qmlmathplot_core.themes`, with local
+  package overrides preserved.
+
+### Fixed
+- Repeated offscreen exports reuse one hidden Qt Quick host and target model, avoiding
+  intermittent blank frames/QML wrapper errors when temporary `Plot3D` objects are
+  destroyed between calls and lowering steady-state export time.
+
+### Changed
+- Requires `qmlmathplot-core>=0.1.1`.
+
 ## 0.2.0 — 2026-12-31
 
 ### Added

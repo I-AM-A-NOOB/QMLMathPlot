@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.4 — 2027-01-02
 
 ### Added
+- `qmlmathplot.app.show_plot` standalone launcher and shared `qmlmathplot_core.qtapp` /
+  `qmlmathplot_core.offscreen` application/offscreen helpers; Matplotlib style-sheet
+  loading now lives in `qmlmathplot_core.themes`.
 - `qmlmathplot3d` has an optional Matplotlib hand-off: `Plot3D.to_matplotlib()` and
   `savefig(path, backend="matplotlib")` (with the `matplotlib` extra) transfer visible
   meshes/wireframes as `Poly3DCollection`/`Line3DCollection`, map the camera orbit, vertical
