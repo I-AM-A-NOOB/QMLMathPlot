@@ -314,8 +314,8 @@ Still not ported: GGB's Bernstein subdivision (**polynomial-only**), its adaptiv
 refinement and the `ContourAssembler`/`ContourLinker` (they exist to produce a selectable vector
 path, not to rasterise). A closed loop that fits entirely inside one pixel with no corner sign
 change is not seen by the four-corner test; the projection is the only fallback there. The
-matplotlib hand-off skips implicit curves (a level set has no polyline to sample), while the Qt
-export renders them like anything else.
+matplotlib hand-off draws implicit curves as contour lines on a sampled grid (an approximation;
+the Qt export renders them with the full per-pixel level-set shader).
 
 ## The camera (centre, zoom, aspect)
 
@@ -521,8 +521,9 @@ plot.savefig("out.svg", backend="matplotlib")              # vector, matplotlib'
 matplotlib is an **optional** extra (`pip install "qmlmathplot[matplotlib]"`); nothing in the
 package imports it until one of these is called, and the error names the extra. The sampling
 comes from each curve's `Program.numpy` source, so the hand-off needs no SymPy. Level sets are
-skipped (a polyline cannot represent one) and a plot of implicit curves only is empty there.
-Neither hand-off needs a Qt application: a `Plot` works in a plain script.
+drawn as `contour` lines on an `implicit_grid` × `implicit_grid` grid (default 240, an
+approximation; singular or highly oscillatory level sets still need the Qt renderer). Neither
+hand-off needs a Qt application: a `Plot` works in a plain script.
 
 **This is a second renderer, and a sampled one.** matplotlib draws polylines, so each curve is
 evaluated at `samples` points (default 2000) and an oscillating function such as `sin(1/x)`
@@ -570,7 +571,7 @@ three import QtWidgets lazily, so a pure-QML host never loads it.
 | View | `src/qmlmathplot/qml/PlotView.qml` (+ `PlotCurves.qml`, `PlotFurniture.qml`, `PlotInput.qml`, `view.py`) | composition: model injection, camera mapping and keyboard focus; curves, furniture and pointer input live in the three child components (one `QQuickRhiItem` pass for all curves) |
 | Themes | `src/qmlmathplot/themes.py` + `qmlmathplot_core/themes/` | shared Matplotlib style sheets parsed in core, mapped onto the `Plot`'s properties; package-local `themes/` holds custom overrides |
 | Export | `src/qmlmathplot/export.py` | `Plot.savefig()` / `to_image()`: the canvas region rendered offscreen at a pixel size (QtWidgets is imported lazily) |
-| Hand-off | `src/qmlmathplot/mpl.py` | `Plot.to_matplotlib()` / `savefig(backend="matplotlib")`: a sampled second renderer for vector output (samples `Program.numpy`; matplotlib is an optional extra) |
+| Hand-off | `src/qmlmathplot/mpl.py` | `Plot.to_matplotlib()` / `savefig(backend="matplotlib")`: a sampled second renderer for vector output (samples `Program.numpy`; implicit curves use `contour`; matplotlib is an optional extra) |
 | Bake | `src/qmlmathplot/qsb.py` | GLSL → `.qsb` (PySide6 ships `qsb.exe`), cached by source hash |
 | Widget | `src/qmlmathplot/widget.py` | `MathPlotWidget`: QQuickWidget bridge, drops straight into QtWidgets layouts |
 | Entry | `src/qmlmathplot/app.py` | command line / standalone window (the `qmlmathplot` script, `examples/qmlmathplot/minimal.py`) |
@@ -671,10 +672,10 @@ uv run ruff check src tests examples   # bug-level lint (undefined names, unused
   must not steal the pan), plus Tab focus entering and leaving the QML plot.
 - `test_handoff.py`: the matplotlib/sympy hand-off — the figure reflects the limits, aspect,
   `adjustable`, grid, title, spines at zero and per-curve style; the sampling is uniform and NaN
-  outside the domain (so `log(x)` breaks); `savefig(backend="matplotlib")` writes real `.svg`,
-  `.pdf` and `.png`; each curve keeps its colour; importing
-  `qmlmathplot` does not import matplotlib, and hiding matplotlib produces an error naming the
-  extra.
+  outside the domain (so `log(x)` breaks); implicit curves use contour lines on a sampled grid;
+  `savefig(backend="matplotlib")` writes real `.svg`, `.pdf` and `.png`; each curve keeps its
+  colour; importing `qmlmathplot` does not import matplotlib, and hiding matplotlib produces an
+  error naming the extra.
 - `test_async_bake.py`: a later expression assignment bakes on the thread pool, a stale bake
   is discarded, and a failed bake keeps the drawn curve.
 - `test_export.py`: `to_image()`/`savefig()` — the image is exactly the requested device size

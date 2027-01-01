@@ -377,8 +377,8 @@ class Curve(QObject):
         """Whether this curve is currently drawn as a level set ``F(x, y) = 0``.
 
         Read-only, and it follows the expression: assigning ``"x**2 + y**2 - 1"`` switches this
-        curve's shader to the implicit one. The matplotlib hand-off uses it to skip level sets,
-        which cannot be sampled into a polyline.
+        curve's shader to the implicit one. The matplotlib hand-off draws level sets as contour
+        lines on a sampled grid instead of sampling a polyline.
         """
         if self._points is not None:
             return False

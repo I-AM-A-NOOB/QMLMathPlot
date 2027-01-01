@@ -130,7 +130,7 @@ def test_savefig_and_widget_forwarding(app, tmp_path) -> None:
         widget.deleteLater()
 
     with pytest.raises(ValueError, match="backend"):
-        plot.savefig(str(tmp_path / "x.svg"), backend="matplotlib")
+        plot.savefig(str(tmp_path / "x.svg"), backend="sympy")
     with pytest.raises(OSError):
         plot.savefig(str(tmp_path / "missing" / "x.png"), width=100, height=100)
 

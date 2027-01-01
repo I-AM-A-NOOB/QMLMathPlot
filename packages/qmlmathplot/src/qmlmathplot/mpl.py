@@ -7,7 +7,8 @@ expression per pixel instead. Fonts and antialiasing differ from the Qt view as 
 style mapping below is partial. What this buys is **vector output** (``.svg``/``.pdf``) and
 matplotlib's ecosystem, nothing else. Sampling uses the curve's ``Program`` (<code>numpy</code>
 source), so the hand-off needs no SymPy and works with programs built anywhere. Implicit
-curves are skipped (a polyline cannot represent a level set).
+curves are drawn as ``contour`` lines on a sampled grid (an approximation; singular and
+oscillatory level sets still need the Qt renderer for their full geometry).
 
 matplotlib is an *optional* dependency (the ``matplotlib`` extra): this module imports nothing
 until one of its functions is called, and ``import qmlmathplot`` never pulls it in.
@@ -39,6 +40,7 @@ _EXTRA_HINT = (
 def _require() -> tuple[type[Figure], type[FigureCanvasAgg]]:
     """The matplotlib classes for a headless figure, or a clear error naming the extra."""
     try:
+        import matplotlib  # noqa: F401  (fails promptly when the extra is hidden)
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         from matplotlib.figure import Figure
     except ImportError as exc:                    # no matplotlib installed
@@ -57,15 +59,9 @@ def _pair(value: Sequence[float], name: str) -> tuple[float, float]:
 
 
 def _visible_curves(plot: Plot) -> list[Curve]:
-    """The curves the Qt view would draw (a hidden curve is not handed over).
-
-    Implicit curves (the level set ``F(x, y) = 0``) are **skipped**: a sampled polyline cannot
-    come from an implicit expression (the faithful route would be a ``contour`` on a grid, i.e. a
-    different renderer with a grid resolution), and this hand-off refuses to pretend. A plot made
-    of implicit curves only is therefore empty here — use the Qt export for it.
-    """
+    """The curves the Qt view would draw (a hidden curve is not handed over)."""
     return [plot.curves.at(index) for index in range(len(plot.curves))
-            if plot.curves.at(index).visible and not plot.curves.at(index).implicit]
+            if plot.curves.at(index).visible]
 
 
 def _sample(curve: Curve, x0: float, x1: float, samples: int) -> tuple[object, object]:
@@ -99,12 +95,47 @@ def _sample(curve: Curve, x0: float, x1: float, samples: int) -> tuple[object, o
     return xs, ys
 
 
+def _sample_implicit(
+    curve: Curve,
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+    grid: int,
+) -> tuple[object, object, object]:
+    """A ``(X, Y, F)`` grid for an implicit curve; non-finite values become NaN."""
+    import numpy
+
+    program = curve.program
+    if program is None:
+        raise ValueError(f"{curve.expression!r} has no program yet")
+    if not program.implicit:
+        raise ValueError(f"{curve.expression!r} is not an implicit program")
+    try:
+        function = program.compile(numpy=True)
+        xs = numpy.linspace(x_range[0], x_range[1], grid)
+        ys = numpy.linspace(y_range[0], y_range[1], grid)
+        xx, yy = numpy.meshgrid(xs, ys)
+        with numpy.errstate(all="ignore"):
+            zz = numpy.asarray(function(xx, yy), dtype=float)
+    except Exception as exc:
+        raise ValueError(f"cannot sample {curve.expression!r}: {exc}") from exc
+    if zz.shape != xx.shape:
+        try:
+            zz = numpy.broadcast_to(zz, xx.shape).copy()
+        except ValueError as exc:
+            raise ValueError(
+                f"cannot sample {curve.expression!r}: grid result has shape {zz.shape}"
+            ) from exc
+    zz[~numpy.isfinite(zz)] = numpy.nan
+    return xx, yy, zz
+
+
 def figure_for(
     plot: Plot,
     *,
     xlim: Sequence[float] | None = None,
     ylim: Sequence[float] | None = None,
     samples: int = 2000,
+    implicit_grid: int = 240,
     adjustable: str = "box",
     size: tuple[float, float] | None = None,
     dpi: float = DEFAULT_DPI,
@@ -119,6 +150,8 @@ def figure_for(
     """
     if adjustable not in ("box", "datalim", "stretch"):
         raise ValueError(f'adjustable must be "box", "datalim" or "stretch", got {adjustable!r}')
+    if implicit_grid < 2:
+        raise ValueError(f"implicit_grid must be at least 2, got {implicit_grid!r}")
     Figure, FigureCanvasAgg = _require()
     dpi = float(dpi)
     if not dpi > 0:
@@ -237,12 +270,39 @@ def figure_for(
             axes.axvline(guide.value, color=guide.color.name(),
                          linewidth=guide.width * PX_TO_PT, linestyle=guide.style)
 
+    implicit_handles = []
     for curve in _visible_curves(plot):
-        xs, ys = _sample(curve, x_range[0], x_range[1], samples)
-        axes.plot(xs, ys, color=curve.color.name(), linewidth=curve.lineWidth * PX_TO_PT,
-                  label=curve.label or curve.expression)
-    if plot.legend and any(curve.label for curve in _visible_curves(plot)):
-        legend = axes.legend(loc=plot.legend_position)
+        if curve.implicit:
+            import numpy
+
+            xx, yy, zz = _sample_implicit(curve, x_range, y_range, implicit_grid)
+            finite = zz[~numpy.isnan(zz)]
+            if not finite.size or not (finite.min() <= 0.0 <= finite.max()):
+                continue
+            axes.contour(
+                xx, yy, zz, levels=[0.0], colors=[curve.color.name()],
+                linewidths=[curve.lineWidth * PX_TO_PT],
+            )
+            if curve.label:
+                from matplotlib.lines import Line2D
+
+                implicit_handles.append(Line2D(
+                    [], [], color=curve.color.name(),
+                    linewidth=curve.lineWidth * PX_TO_PT, label=curve.label,
+                ))
+        else:
+            xs, ys = _sample(curve, x_range[0], x_range[1], samples)
+            axes.plot(xs, ys, color=curve.color.name(), linewidth=curve.lineWidth * PX_TO_PT,
+                      label=curve.label or curve.expression)
+    if plot.legend and (implicit_handles or any(
+            curve.label for curve in _visible_curves(plot) if not curve.implicit)):
+        if implicit_handles:
+            handles, labels = axes.get_legend_handles_labels()
+            handles.extend(implicit_handles)
+            labels.extend(handle.get_label() for handle in implicit_handles)
+            legend = axes.legend(handles, labels, loc=plot.legend_position)
+        else:
+            legend = axes.legend(loc=plot.legend_position)
         for legend_text in legend.get_texts():
             legend_text.set_fontfamily(plot.font_family)
             legend_text.set_fontweight(plot.font_weight)
@@ -256,6 +316,7 @@ def save_via_matplotlib(
     xlim: Sequence[float] | None = None,
     ylim: Sequence[float] | None = None,
     samples: int = 2000,
+    implicit_grid: int = 240,
     adjustable: str = "box",
     width: float | None = None,
     height: float | None = None,
@@ -268,6 +329,7 @@ def save_via_matplotlib(
         viewport = plot.camera.viewport
         size = (float(width) if width is not None else viewport.x(),
                 float(height) if height is not None else viewport.y())
-    figure = figure_for(plot, xlim=xlim, ylim=ylim, samples=samples, adjustable=adjustable,
+    figure = figure_for(plot, xlim=xlim, ylim=ylim, samples=samples,
+                        implicit_grid=implicit_grid, adjustable=adjustable,
                         size=size, dpi=dpi, transparent=transparent)
     figure.savefig(str(path), transparent=transparent)

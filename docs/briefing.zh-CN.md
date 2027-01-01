@@ -50,7 +50,7 @@
 | `curveplotter.py` | GGB `CurvePlotter`/`CurveSegmentPlotter` 的 Python 移植：bisection stack、SegmentParams、连续性/定义域边界、输出 `MOVE_TO/LINE_TO` |
 | `pathcurve.py` | CPU 模式：把 `Program.math` 的 ops 画成 `QPainterPath`；旧裸表达式兼容路径 |
 | `export.py` | 离屏 `QQuickWidget` 渲染（惰性导入 QtWidgets）；导出像素尺寸与相机范围 |
-| `mpl.py` | 可选的 matplotlib 交接：采样 `Program.numpy`，隐函数跳过；不依赖 SymPy |
+| `mpl.py` | 可选的 matplotlib 交接：采样 `Program.numpy`，隐函数用 `contour` 网格近似；不依赖 SymPy |
 | `widget.py` | `MathPlotWidget`：`QQuickWidget` 桥接 + 单曲线便利 API + `render_mode` |
 | `app.py` | 命令行窗口；`--backend` / `--render-mode` / `--software` |
 | `input.py` | `ViewInput`：键盘开关、步长、可重绑定快捷键 |
@@ -317,7 +317,7 @@ uv run ruff check src tests examples       # F/E9/I
 - compute pipeline 创建仍在 render 线程。
 - 大数据 `add_points` 每次相机变化重建屏幕顶点；可改为世界坐标一次上传 + 顶点着色器变换。
 - 1-D compute 路径是单 invocation 顺序列循环（不是并行）；这是 GGB 状态机的形状。
-- matplotlib 交接跳过 implicit；导出需要 QtWidgets/QApplication。
+- matplotlib 交接用 `contour` 网格近似 implicit（奇异/剧烈振荡的水平集仍应使用 Qt 渲染）；导出需要 QtWidgets/QApplication。
 - 3 个 interval oracle xfail（非渲染问题）。
 
 ## 9. 必须记住的坑（精选，详见 AGENTS）

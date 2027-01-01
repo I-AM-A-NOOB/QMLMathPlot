@@ -13,6 +13,11 @@ dependencies = [
     "PySide6>=6.12",
     "qmlmathplot-core>=0.1.0",
 ]
+
+[project.optional-dependencies]
+matplotlib = ["matplotlib>=3.8"]
+mpl = ["matplotlib>=3.8"]
+
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"

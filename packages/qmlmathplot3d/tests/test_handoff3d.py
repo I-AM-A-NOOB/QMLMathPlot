@@ -1,0 +1,147 @@
+"""Optional Matplotlib hand-off tests for 3-D scenes.
+
+matplotlib stays an optional extra: this file checks for it with ``find_spec`` at collection
+time and imports it only inside the test bodies, so a cold test session does not pull
+matplotlib in before the Qt Quick tests.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+
+import pytest
+
+from qmlmathplot3d import Plot3D, implicit_surface, regular_surface, wireframe_mesh
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("matplotlib") is None,
+    reason="the 3-D hand-off needs the matplotlib extra",
+)
+
+
+def _plot() -> Plot3D:
+    plot = Plot3D()
+    plot.add_mesh(
+        regular_surface(
+            lambda x, y: x * x - y * y,
+            x_range=(-2.0, 2.0),
+            y_range=(-2.0, 2.0),
+            resolution=8,
+        ),
+        color="#1f77b4",
+        name="saddle",
+        wire_mesh=None,
+    )
+    return plot
+
+
+def test_importing_the_package_does_not_import_matplotlib() -> None:
+    script = "import qmlmathplot3d, sys; print('matplotlib' in sys.modules)"
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False", "importing qmlmathplot3d imported matplotlib"
+
+
+def test_missing_matplotlib_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "matplotlib", None)
+    with pytest.raises(ImportError, match=r"qmlmathplot3d\[matplotlib\]"):
+        _plot().to_matplotlib()
+
+
+def test_figure_maps_camera_limits_objects_and_style() -> None:
+    plot = _plot()
+    plot.background = "#101010"
+    plot.grid = False
+    plot.axis_color = "#202020"
+    plot.camera.set_viewport(800.0, 600.0)
+    plot.camera.set_view(40.0, 25.0, 7.0, 0.5, -0.25, 0.75)
+    figure = plot.to_matplotlib()
+    assert len(figure.axes) == 1
+    axes = figure.axes[0]
+    assert axes.name == "3d"
+    assert axes.elev == pytest.approx(25.0)
+    assert axes.azim == pytest.approx(40.0 - 90.0)
+    extents = plot.camera.axis_extents
+    target = plot.camera.target
+    assert axes.get_xlim() == pytest.approx((target.x() - extents.x(), target.x() + extents.x()))
+    assert axes.get_ylim() == pytest.approx((target.y() - extents.y(), target.y() + extents.y()))
+    assert axes.get_zlim() == pytest.approx((target.z() - extents.z(), target.z() + extents.z()))
+    assert len(axes.collections) == 1
+    assert type(axes.collections[0]).__name__ == "Poly3DCollection"
+    assert axes.get_facecolor()[:3] == pytest.approx((0x10 / 255, 0x10 / 255, 0x10 / 255))
+    assert axes.xaxis._axinfo["grid"]["color"][:3] == pytest.approx(
+        (0xB0 / 255, 0xB0 / 255, 0xB0 / 255)
+    )
+    assert axes.xaxis.line.get_color() == "#202020"
+
+    from qmlmathplot3d.mpl import figure_for
+
+    transparent = figure_for(plot, transparent=True, clip=False)
+    assert transparent.get_facecolor()[3] == pytest.approx(0.0)
+    assert transparent.axes[0].xaxis.pane.get_facecolor()[3] == pytest.approx(0.0)
+    assert len(transparent.axes[0].collections) == 1
+
+
+def test_implicit_surface_and_wireframe_are_exported() -> None:
+    mesh = implicit_surface(
+        lambda x, y, z: x * x + y * y + z * z - 1.0,
+        bounds=((-1.2, -1.2, -1.2), (1.2, 1.2, 1.2)),
+        resolution=10,
+    )
+    plot = Plot3D()
+    obj = plot.add_mesh(mesh, color="#ff7f0e", name="sphere")
+    obj.set_wire_mesh(wireframe_mesh(mesh))
+    obj.wireframeVisible = True
+    axes = plot.to_matplotlib(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), zlim=(-1.5, 1.5)).axes[0]
+    names = [type(collection).__name__ for collection in axes.collections]
+    assert names == ["Poly3DCollection", "Line3DCollection"]
+    assert axes.get_xlim() == pytest.approx((-1.5, 1.5))
+
+
+def test_clipping_removes_geometry_outside_the_requested_box() -> None:
+    plot = Plot3D()
+    plot.add_mesh(
+        regular_surface(
+            lambda x, y: 0.0,
+            x_range=(2.0, 3.0),
+            y_range=(2.0, 3.0),
+            resolution=3,
+        ),
+        color="#1f77b4",
+    )
+    assert len(plot.to_matplotlib(
+        xlim=(-1.0, 1.0), ylim=(-1.0, 1.0), zlim=(-1.0, 1.0), clip=True
+    ).axes[0].collections) == 0
+    assert len(plot.to_matplotlib(
+        xlim=(-1.0, 1.0), ylim=(-1.0, 1.0), zlim=(-1.0, 1.0), clip=False
+    ).axes[0].collections) == 1
+
+
+def test_parameter_validation() -> None:
+    plot = _plot()
+    with pytest.raises(ValueError, match="xlim"):
+        plot.to_matplotlib(xlim=(1.0, -1.0))
+    with pytest.raises(ValueError, match="zlim"):
+        plot.to_matplotlib(zlim=(0.0, 0.0))
+    with pytest.raises(TypeError):
+        plot.to_matplotlib(clip=1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="backend"):
+        plot.savefig("unused.svg", backend="sympy")
+
+
+def test_savefig_matplotlib_backend_writes_vector_and_raster_output(tmp_path) -> None:
+    plot = _plot()
+    svg = tmp_path / "scene.svg"
+    plot.savefig(str(svg), backend="matplotlib", xlim=(-2, 2), ylim=(-2, 2), zlim=(-2, 2))
+    assert svg.exists() and svg.stat().st_size > 0
+    assert "<svg" in svg.read_text(encoding="utf-8")
+
+    pdf = tmp_path / "scene.pdf"
+    plot.savefig(str(pdf), backend="matplotlib")
+    assert pdf.read_bytes()[:4] == b"%PDF"
+
+    png = tmp_path / "scene.png"
+    plot.savefig(str(png), backend="matplotlib", width=400, height=300, dpi=100)
+    assert png.stat().st_size > 0

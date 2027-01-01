@@ -342,19 +342,47 @@ class Plot3D(QObject):
             transparent=transparent,
         )
 
+    def to_matplotlib(
+        self,
+        *,
+        xlim: object = None,
+        ylim: object = None,
+        zlim: object = None,
+        clip: bool = True,
+    ) -> object:
+        """Hand this scene to matplotlib and return a ``matplotlib.figure.Figure``.
+
+        The hand-off is an **approximate second renderer** using mplot3d: visible meshes
+        and wireframes are transferred as collections, the camera orbit and clipping-cube
+        limits are mapped, and the style is applied to panes/grid/ticks.  It is intended
+        for vector output (``.svg``/``.pdf``) and matplotlib's ecosystem; use
+        :meth:`to_image` for the live QtQuick3D look.  Needs the optional ``matplotlib``
+        extra (``pip install 'qmlmathplot3d[matplotlib]'``).
+        """
+        from .mpl import figure_for
+
+        return figure_for(self, xlim=xlim, ylim=ylim, zlim=zlim, clip=clip)
+
     @Slot(str)
     def savefig(self, path: str, *, backend: str = "qt", **kwargs: object) -> None:
         """Write the offscreen render to ``path`` (the format follows the suffix).
 
-        Only ``backend="qt"`` is implemented for 3-D today; a Matplotlib hand-off is not
-        part of this package yet.
+        ``backend="qt"`` writes the offscreen QtQuick3D frame; ``backend="matplotlib"``
+        writes the approximate mplot3d hand-off, supporting vector formats such as
+        ``.svg``/``.pdf``.  The matplotlib hand-off needs the optional ``matplotlib`` extra.
         """
-        if backend != "qt":
-            raise ValueError(
-                f'backend must be "qt" for QMLMathPlot3D, got {backend!r}'
-            )
-        if not self.to_image(**kwargs).save(str(path)):  # type: ignore[arg-type]
-            raise OSError(f"could not write the export to {path!r}")
+        if backend == "qt":
+            if not self.to_image(**kwargs).save(str(path)):  # type: ignore[arg-type]
+                raise OSError(f"could not write the export to {path!r}")
+            return
+        if backend == "matplotlib":
+            from .mpl import save_via_matplotlib
+
+            save_via_matplotlib(self, str(path), **kwargs)  # type: ignore[arg-type]
+            return
+        raise ValueError(
+            f'backend must be "qt" or "matplotlib" for QMLMathPlot3D, got {backend!r}'
+        )
 
     # -------------------------------------------------------------- theme
     @Property(str, notify=themeChanged)

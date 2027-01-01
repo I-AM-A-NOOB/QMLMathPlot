@@ -15,7 +15,7 @@ This document is the layer contract for `qmlmathplot3d`. The design mirrors
 | Model | `camera`, `scene` | QtCore/QtGui | QtQuick3D, QML, SymPy |
 | View-model | `renderer`, `qtquick3d` | QtCore/QtGui/QtQuick3D | QML files, SymPy |
 | View | `view`, `qml/Plot3DView.qml` | QML/QtQuick3D | geometry maths, SymPy |
-| Launcher / export | `app`, `export` | QtWidgets/QtQuickWidgets | expression parsing, SymPy |
+| Launcher / export | `app`, `export`, `mpl` | QtWidgets/QtQuickWidgets (Qt path); matplotlib optional (hand-off) | expression parsing, SymPy |
 | Widget | `widget` | QtWidgets/QtQuickWidgets | expression parsing |
 | Host | `examples/qmlmathplot3d/explorer_qtquick.py` | SymPy + Qt | library internals |
 
@@ -105,6 +105,7 @@ snake_case convention: `background`, `grid`, `grid_color`, `grid_width`, `grid_a
 Methods: `add_mesh(mesh=None, color=None, two_sided=True, name="", *, wire_mesh=None)`,
 `add_object(obj)`, `remove_object(obj)`, `clear_objects()`, `set_theme(name)`,
 `to_image(*, width=None, height=None, dpi=1.0, transparent=False)`,
+`to_matplotlib(*, xlim=None, ylim=None, zlim=None, clip=True)`,
 `savefig(path, *, backend="qt", **kwargs)`.
 Theme changes update auto-coloured objects (the default colour is `object_color`); an
 explicitly assigned object colour wins.
@@ -117,9 +118,15 @@ same `Plot3DView` through a hidden `QQuickWidget` (`WA_DontShowOnScreen`) and re
 `devicePixelRatio`; `dpi` multiplies both. Only the borrowed viewport and background are
 changed and both are restored before returning; the camera orientation, target and distance
 are untouched. A `QApplication` is required (a bare `QGuiApplication` raises the same clear
-error as 2-D). `savefig` writes the image by suffix (Qt raster formats); only
-`backend="qt"` is implemented for 3-D today — `backend="matplotlib"` raises `ValueError`
-until an mplot3d hand-off exists.
+error as 2-D). `savefig` writes the image by suffix (Qt raster formats), or with
+`backend="matplotlib"` writes the approximate mplot3d hand-off (vector formats such as
+`.svg`/`.pdf` work; needs the optional `matplotlib` extra). The hand-off transfers visible
+triangles and wireframes as `Poly3DCollection`/`Line3DCollection`, maps the camera orbit and
+clipping-cube limits, clips geometry to the requested box by default, and applies the style
+to panes/grid/ticks. It is intentionally approximate: mplot3d uses painter sorting rather
+than the QtQuick3D depth buffer, and cannot reproduce Qt lighting/projection/typography.
+Implicit 3-D surfaces need no separate path: they arrive at `Plot3D` as triangle meshes
+(for example from `implicit_surface`) and are exported like any other mesh.
 The shared `QApplication` / paint-wait mechanics live in `qmlmathplot_core.qtapp` and
 `qmlmathplot_core.offscreen`.
 
@@ -169,7 +176,8 @@ Wireframe rendering uses `qml/wire.vert`/`wire.frag` with clip-space depth bias 
 ### `MathPlot3DWidget`
 
 `QQuickWidget` host exposing `.plot`, `.camera`, `to_image(**kwargs)` and
-`savefig(path, backend="qt", **kwargs)`; reports its size to `camera.set_viewport`.
+`savefig(path, backend="qt", **kwargs)` (also `backend="matplotlib"`); reports its size to
+`camera.set_viewport`.
 An injected `plot=` is host-owned and not reparented (only a default model created by the
 widget belongs to it). Construct a `QApplication` first. A minimal QtWidgets host lives in
 `examples/qmlmathplot3d/widget_minimal.py`.

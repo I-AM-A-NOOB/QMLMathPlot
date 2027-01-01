@@ -132,7 +132,7 @@ xticks; yticks     # [[value, label], ...] (lists, not tuples: QML-safe)
 to_image(*, xlim=None, ylim=None, width=None, height=None, dpi=1.0,
          adjustable=None, transparent=False, render_mode="gpu") -> QImage
 savefig(path, *, backend="qt", **kwargs)
-to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
+to_matplotlib(*, xlim=None, ylim=None, samples=2000, implicit_grid=240, adjustable="box")
 ```
 
 - `Plot.to_image` is an **export**, not a live screenshot: it re-renders offscreen. For a
@@ -144,8 +144,9 @@ to_matplotlib(*, xlim=None, ylim=None, samples=2000, adjustable="box")
   (`"gpu"` default, or `"cpu"`); it is independent of `Plot`, which has no renderer state.
 - `savefig` uses the Qt raster export (`backend="qt"`) or the sampled matplotlib hand-off
   (`backend="matplotlib"`; `.svg`/`.pdf` work, needs the `[matplotlib]` extra).
-- `to_matplotlib` samples each curve's `Program.numpy`; implicit curves are skipped (a
-  polyline cannot represent a level set). No SymPy is involved.
+- `to_matplotlib` samples each curve's `Program.numpy`; implicit curves are drawn as contour
+  lines on an `implicit_grid` × `implicit_grid` sampled grid (an approximation; singular or
+  oscillatory level sets still need the Qt renderer). No SymPy is involved.
 - Both the Qt offscreen wait/grabbing and the `QApplication` lifecycle checks are shared
   with QMLMathPlot3D through `qmlmathplot_core.offscreen` and `qmlmathplot_core.qtapp`.
 

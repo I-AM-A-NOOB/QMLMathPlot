@@ -463,6 +463,7 @@ class Plot(QObject):
         xlim: object = None,
         ylim: object = None,
         samples: int = 2000,
+        implicit_grid: int = 240,
         adjustable: str = "box",
     ) -> object:
         """Hand this plot to matplotlib and return a ``matplotlib.figure.Figure`` (one Axes).
@@ -473,13 +474,19 @@ class Plot(QObject):
         view, and the style mapping is partial — background, grid, per-curve colour/width,
         tick/text colours, font sizes, title, axis colour/width, the limits, the aspect with
         matplotlib's ``adjustable``, and ``axes_position="zero"`` (spines through the origin).
-        What it buys is vector output and matplotlib's ecosystem, nothing else. Needs the
-        optional ``matplotlib`` extra (``pip install 'qmlmathplot[matplotlib]'``).
+        Implicit curves are drawn as contour lines on an ``implicit_grid`` × ``implicit_grid``
+        sample grid. What it buys is vector output and matplotlib's ecosystem, nothing else.
+        Needs the optional ``matplotlib`` extra (``pip install 'qmlmathplot[matplotlib]'``).
         """
         from .mpl import figure_for
 
         return figure_for(
-            self, xlim=xlim, ylim=ylim, samples=samples, adjustable=adjustable
+            self,
+            xlim=xlim,
+            ylim=ylim,
+            samples=samples,
+            implicit_grid=implicit_grid,
+            adjustable=adjustable,
         )
 
     @Slot(str)

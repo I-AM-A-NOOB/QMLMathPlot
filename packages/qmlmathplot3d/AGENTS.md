@@ -164,8 +164,9 @@ Do **not** make matplotlib a core dependency or the reference renderer:
 - matplotlib 3D (`mplot3d`) does not provide GeoGebra-style implicit/raymarch/adaptive
   semantics and cannot be pixel-equivalent;
 - the 2D project already learned that a second sampler style drifts from the GPU renderer;
-- optional adapter only: `qmlmathplot3d.matplotlib` (lazy import) or a host-side exporter
-  consuming a neutral `export_state()`. Core import must not load matplotlib.
+- optional adapter only: `qmlmathplot3d.mpl` (lazy import, `Plot3D.to_matplotlib()` /
+  `savefig(backend="matplotlib")`) or a host-side exporter consuming a neutral
+  `export_state()`. Core import must not load matplotlib.
 
 ## Licensing
 
@@ -580,8 +581,12 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   rationale is 2-D AGENTS item 83); the shared
   `qmlmathplot_core.offscreen.grab_quick_widget` waits/grab; the caller's camera and
   background are untouched. QtQuick3D renders in the hidden quick widget on this setup
-  (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` is
-  deliberately rejected until an mplot3d hand-off exists.
+  (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` uses the
+  optional `mpl.py` hand-off: visible `SurfaceMesh`/`LineMesh` geometry becomes
+  `Poly3DCollection`/`Line3DCollection`, clipped to the camera/requested box by default,
+  with camera orbit/limits/style mapped to mplot3d; it is approximate (painter sorting,
+  no Qt lighting/projection) and lazy-imports matplotlib. Implicit 3-D surfaces are already
+  meshes and need no special branch.
 - `qmlmathplot_core.qtapp.ensure_app/launch_window/require_widget_app` unify the
   `QApplication` lifecycle across both packages. Export still refuses a bare
   `QGuiApplication` before constructing a QWidget (Qt would abort).

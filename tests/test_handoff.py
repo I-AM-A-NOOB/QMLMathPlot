@@ -168,17 +168,34 @@ def test_savefig_validates_the_backend(tmp_path) -> None:
         plot.savefig(str(tmp_path / "x.png"), backend="sympy")
 
 
-def test_the_hand_off_skips_implicit_curves() -> None:
-    """A level set has no polyline: the sampled hand-off skips it (documented in mpl.py) rather
-    than pretending, and a plot made only of implicit curves is empty there."""
+def test_implicit_curves_are_drawn_as_contours() -> None:
+    """Level sets use matplotlib's contour on a sampled grid; explicit curves stay polylines."""
     plot = _plot()
-    plot.add_curve("x**2 + y**2 - 1")
-    axes = plot.to_matplotlib(xlim=(-2, 2), ylim=(-2, 2)).axes[0]
+    implicit = plot.add_curve("x**2 + y**2 - 1", label="circle")
+    axes = plot.to_matplotlib(xlim=(-2, 2), ylim=(-2, 2), implicit_grid=60).axes[0]
     assert [line.get_label() for line in axes.lines] == ["sin(1/x)"]
+    assert len(axes.collections) == 1
+    assert len(axes.collections[0].get_paths()) > 0
+
+    plot.legend = True
+    legend = plot.to_matplotlib(xlim=(-2, 2), ylim=(-2, 2), implicit_grid=60)
+    assert [text.get_text() for text in legend.axes[0].get_legend().get_texts()] == [
+        "sin(1/x)", "circle",
+    ]
+    implicit.visible = False
+    assert len(plot.to_matplotlib(implicit_grid=60).axes[0].collections) == 0
 
     implicit_only = Plot()
     implicit_only.add_curve("x**2 + y**2 - 1")
-    assert len(implicit_only.to_matplotlib().axes[0].lines) == 0
+    assert len(implicit_only.to_matplotlib(implicit_grid=60).axes[0].collections) == 1
+
+    domain_limited = Plot()
+    domain_limited.add_curve("y - log(x)")
+    assert len(domain_limited.to_matplotlib(
+        xlim=(-1, 2), ylim=(-2, 2), implicit_grid=50
+    ).axes[0].collections) == 1
+    with pytest.raises(ValueError, match="implicit_grid"):
+        domain_limited.to_matplotlib(implicit_grid=1)
 
 
 def test_the_hand_off_is_reached_through_the_plot() -> None:

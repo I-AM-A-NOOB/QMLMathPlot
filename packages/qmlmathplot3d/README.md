@@ -106,11 +106,14 @@ widget = show_plot(plot_or_mesh, block=False)    # existing host: returns MathPl
 
 `qmlmathplot3d.app` is a small script/demo launcher, not a Matplotlib frontend; `Plot3D`
 and `MathPlot3DWidget.plot` remain the full customisation API. `MathPlot3DWidget` and
-`Plot3D` expose `to_image()` / `savefig()` for offscreen rendering (raster Qt backend;
-`savefig(..., backend="matplotlib")` is not implemented yet). A `QApplication` is required
-for widgets and offscreen export; `qmlmathplot_core.qtapp` and
-`qmlmathplot_core.offscreen` share the application lifecycle and paint-wait mechanics with
-QMLMathPlot.
+`Plot3D` expose `to_image()` / `savefig()` for the offscreen QtQuick3D render (raster Qt
+backend), plus `Plot3D.to_matplotlib()` / `savefig(..., backend="matplotlib")` for an
+optional approximate mplot3d hand-off (`.svg`/`.pdf` vector output; requires the
+`matplotlib` extra). The hand-off transfers the existing triangle/line meshes, so implicit
+surfaces are exported through their meshes; it cannot reproduce QtQuick3D lighting or
+depth sorting. A `QApplication` is required for widgets and Qt offscreen export;
+`qmlmathplot_core.qtapp` and `qmlmathplot_core.offscreen` share the application lifecycle
+and paint-wait mechanics with QMLMathPlot.
 
 ## Matplotlib-like themes
 

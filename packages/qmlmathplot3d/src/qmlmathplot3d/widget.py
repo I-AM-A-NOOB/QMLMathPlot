@@ -60,7 +60,7 @@ class MathPlot3DWidget(QWidget):
         return self._plot.to_image(**kwargs)  # type: ignore[arg-type]
 
     def savefig(self, path: str, *, backend: str = "qt", **kwargs: object) -> None:
-        """Write the offscreen render to ``path``; see :meth:`Plot3D.savefig`."""
+        """Write the scene to ``path``; see :meth:`Plot3D.savefig` for the backends."""
         self._plot.savefig(path, backend=backend, **kwargs)  # type: ignore[arg-type]
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
