@@ -585,10 +585,12 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   optional `mpl.py` hand-off: visible `SurfaceMesh`/`LineMesh` geometry becomes
   `Poly3DCollection`/`Line3DCollection`, clipped to the camera/requested box by default,
   with camera orbit/vertical FOV/limits/style mapped to mplot3d (`focal_length =
-  1 / tan(fov / 2)`); it is approximate (painter sorting, no Qt lighting) and lazy-imports
-  matplotlib. `clip=True` matches the clipping-cube view; `clip=False` matches a live Qt
-  scene whose meshes extend beyond the box. Implicit 3-D surfaces are already meshes and
-  need no special branch.
+  1 / tan(fov / 2)`). mplot3d's own box panes are disabled; origin axes, the z=0 grid plane,
+  ticks and labels are drawn with `Line3DCollection` + `axes.text` from the same
+  `axes.py` layout helpers as the live view. It is approximate (painter sorting, no Qt
+  lighting) and lazy-imports matplotlib. `clip=True` matches the clipping-cube view;
+  `clip=False` matches a live Qt scene whose meshes extend beyond the box. Implicit 3-D
+  surfaces are already meshes and need no special branch.
 - `qmlmathplot_core.qtapp.ensure_app/launch_window/require_widget_app` unify the
   `QApplication` lifecycle across both packages. Export still refuses a bare
   `QGuiApplication` before constructing a QWidget (Qt would abort).

@@ -175,52 +175,123 @@ def _triangles(
 
 
 def _style_axes(axes: Any, plot: Plot3D, transparent: bool) -> None:
-    """Map the 3-D style properties onto mplot3d's panes, grid and ticks."""
-    background = _rgba(plot.background)
-    axis_color = _rgba(plot.axis_color)
-    grid_color = _rgba(plot.grid_color, plot.grid_alpha)
-    grid_width = plot.grid_width * PX_TO_PT
-    axes.grid(bool(plot.grid))
-    for axis in (axes.xaxis, axes.yaxis, axes.zaxis):
-        # mplot3d stores grid-line styling in _axinfo (also used by Matplotlib 3.8).
-        info = getattr(axis, "_axinfo", {}).get("grid")
-        if isinstance(info, dict):
-            info.update(
-                color=grid_color,
-                linewidth=grid_width,
-                linestyle=plot.grid_style,
-            )
-        axis.pane.set_facecolor(background)
-        axis.pane.set_alpha(0.0 if transparent else 1.0)
-        axis.pane.set_edgecolor(axis_color)
-        line = getattr(axis, "line", None)
-        if line is not None:
-            line.set_color(plot.axis_color.name())
-            line.set_linewidth(plot.axis_width * PX_TO_PT)
-    axes.tick_params(
-        colors=plot.tick_color.name(),
-        labelcolor=plot.text_color.name(),
-        labelsize=plot.tick_font_size * PX_TO_PT,
-        width=plot.tick_width * PX_TO_PT,
-        length=plot.tick_length * PX_TO_PT,
-        pad=plot.tick_length * PX_TO_PT,
+    """Prepare the mplot3d axes for the QMP3D-style custom furniture."""
+    axes.set_facecolor("none" if transparent else plot.background.name())
+    # The QMP3D scene keeps GeoGebra's layout (axes through the origin and the z=0 grid
+    # plane), not mplot3d's box panes. Hide mplot3d's furniture and draw the same furniture
+    # below with Line3DCollection/text.
+    axes.set_axis_off()
+    axes.grid(False)
+
+
+def _furniture_segments(
+    plot: Plot3D,
+    extents: tuple[float, float, float],
+    center: tuple[float, float, float],
+) -> tuple[
+    list[tuple[tuple[float, float, float], tuple[float, float, float]]],
+    list[tuple[tuple[float, float, float], tuple[float, float, float]]],
+    list[tuple[tuple[float, float, float], tuple[float, float, float]]],
+]:
+    """Grid, axis and tick segments for the visible clipping cube (math coordinates)."""
+    from .axes import _axis_frame, _tick_span
+
+    bounds, pins = _axis_frame(extents, center)
+    (x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi) = bounds
+    px, py, pz = pins
+    step = float(plot.camera.axis_step)
+    grid: list[tuple[tuple[float, float, float], tuple[float, float, float]]] = []
+    if plot.grid and abs(center[2]) <= extents[2]:
+        kx0 = int(math.ceil(x_lo / step - 1e-9))
+        kx1 = int(math.floor(x_hi / step + 1e-9))
+        for k in range(kx0, kx1 + 1):
+            if k:
+                grid.append(((k * step, y_lo, 0.0), (k * step, y_hi, 0.0)))
+        ky0 = int(math.ceil(y_lo / step - 1e-9))
+        ky1 = int(math.floor(y_hi / step + 1e-9))
+        for k in range(ky0, ky1 + 1):
+            if k:
+                grid.append(((x_lo, k * step, 0.0), (x_hi, k * step, 0.0)))
+    axes_segments = [
+        ((x_lo, py, pz), (x_hi, py, pz)),
+        ((px, y_lo, pz), (px, y_hi, pz)),
+        ((px, py, z_lo), (px, py, z_hi)),
+    ]
+    tick_len = plot.camera.world_per_pixel * max(2.0, float(plot.tick_length))
+    x_span = _tick_span(x_lo, x_hi, px, tick_len)
+    y_span = _tick_span(y_lo, y_hi, py, tick_len)
+    ticks: list[tuple[tuple[float, float, float], tuple[float, float, float]]] = []
+    for axis, (lo, hi) in enumerate(((x_lo, x_hi), (y_lo, y_hi), (z_lo, z_hi))):
+        k0 = int(math.ceil(lo / step - 1e-9))
+        k1 = int(math.floor(hi / step + 1e-9))
+        for k in range(k0, k1 + 1):
+            value = k * step
+            if axis == 0:
+                ticks.append(((value, y_span[0], pz), (value, y_span[1], pz)))
+            elif axis == 1:
+                ticks.append(((x_span[0], value, pz), (x_span[1], value, pz)))
+            else:
+                ticks.append(((x_span[0], py, value), (x_span[1], py, value)))
+    return grid, axes_segments, ticks
+
+
+def _draw_furniture(
+    axes: Any,
+    plot: Plot3D,
+    extents: tuple[float, float, float],
+    center: tuple[float, float, float],
+    Line3DCollection: Any,
+) -> None:
+    """Draw QMP3D-style axes, grid plane, ticks and labels into mplot3d."""
+    from .axes import axes_labels
+
+    grid, axes_segments, ticks = _furniture_segments(plot, extents, center)
+    if grid:
+        collection = Line3DCollection(
+            grid,
+            colors=[_rgba(plot.grid_color, float(plot.grid_alpha))],
+            linewidths=float(plot.grid_width) * PX_TO_PT,
+            linestyles=plot.grid_style,
+        )
+        collection.set_gid("qmp-grid")
+        axes.add_collection3d(collection)
+    collection = Line3DCollection(
+        axes_segments,
+        colors=[_rgba(plot.axis_color)],
+        linewidths=float(plot.axis_width) * PX_TO_PT,
     )
-    label_style = {
-        "color": plot.text_color.name(),
-        "fontsize": plot.font_size * PX_TO_PT,
-        "fontfamily": plot.font_family,
-        "fontweight": plot.label_weight,
-    }
-    axes.set_xlabel("x", **label_style)
-    axes.set_ylabel("y", **label_style)
-    axes.set_zlabel("z", **label_style)
-    for label in (
-        *axes.get_xticklabels(),
-        *axes.get_yticklabels(),
-        *axes.get_zticklabels(),
-    ):
-        label.set_fontfamily(plot.font_family)
-        label.set_fontweight(plot.font_weight)
+    collection.set_gid("qmp-axes")
+    axes.add_collection3d(collection)
+    if ticks:
+        collection = Line3DCollection(
+            ticks,
+            colors=[_rgba(plot.tick_color)],
+            linewidths=float(plot.tick_width) * PX_TO_PT,
+        )
+        collection.set_gid("qmp-ticks")
+        axes.add_collection3d(collection)
+    labels = axes_labels(
+        extents,
+        step=float(plot.camera.axis_step),
+        center=center,
+        text_color=plot.text_color.name(),
+        tick_color=plot.tick_color.name(),
+    )
+    for label in labels:
+        x = float(label["sx"])
+        y = -float(label["sz"])
+        z = float(label["sy"])
+        is_axis = label.get("kind") == "axis"
+        axes.text(
+            x, y, z, str(label["text"]),
+            color=str(label["color"]),
+            fontsize=(float(plot.font_size) if is_axis else float(plot.tick_font_size))
+            * PX_TO_PT,
+            fontfamily=plot.font_family,
+            fontweight=plot.label_weight if is_axis else plot.font_weight,
+            ha="center",
+            va="center",
+        )
 
 
 def figure_for(
@@ -265,11 +336,20 @@ def figure_for(
         raise ValueError(f"size must be positive, got {size!r}")
 
     x_range, y_range, z_range = _visible_ranges(plot, xlim, ylim, zlim)
+    extents = (
+        (x_range[1] - x_range[0]) * 0.5,
+        (y_range[1] - y_range[0]) * 0.5,
+        (z_range[1] - z_range[0]) * 0.5,
+    )
+    center = (
+        (x_range[0] + x_range[1]) * 0.5,
+        (y_range[0] + y_range[1]) * 0.5,
+        (z_range[0] + z_range[1]) * 0.5,
+    )
     figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi)
     FigureCanvasAgg(figure)  # headless canvas: no pyplot, no GUI backend
     axes = figure.add_subplot(111, projection="3d")
     figure.patch.set_facecolor("none" if transparent else plot.background.name())
-    axes.set_facecolor("none" if transparent else plot.background.name())
     axes.set_xlim(*x_range)
     axes.set_ylim(*y_range)
     axes.set_zlim(*z_range)
@@ -286,10 +366,11 @@ def figure_for(
         focal_length=1.0 / math.tan(math.radians(plot.camera.fov) * 0.5),
     )
     _style_axes(axes, plot, transparent)
+    _draw_furniture(axes, plot, extents, center, Line3DCollection)
 
     lo = (x_range[0], y_range[0], z_range[0])
     hi = (x_range[1], y_range[1], z_range[1])
-    for obj in plot.objects:
+    for index, obj in enumerate(plot.objects):
         if not obj.visible:
             continue
         triangles = _triangles(obj.mesh, lo, hi, clip)
@@ -301,6 +382,7 @@ def figure_for(
                 linewidths=0.0,
                 zsort="average",
             )
+            collection.set_gid(f"qmp-mesh-{index}")
             axes.add_collection3d(collection)
         if obj.wireframeVisible:
             segments = _line_segments(obj.wire_mesh, lo, hi, clip)
@@ -310,6 +392,7 @@ def figure_for(
                     colors=[_rgba(plot.wire_color, float(obj.wireframeOpacity))],
                     linewidths=plot.line_width * PX_TO_PT,
                 )
+                collection.set_gid(f"qmp-wire-{index}")
                 axes.add_collection3d(collection)
     return figure
 

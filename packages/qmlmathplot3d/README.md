@@ -110,10 +110,10 @@ and `MathPlot3DWidget.plot` remain the full customisation API. `MathPlot3DWidget
 backend), plus `Plot3D.to_matplotlib()` / `savefig(..., backend="matplotlib")` for an
 optional approximate mplot3d hand-off (`.svg`/`.pdf` vector output; requires the
 `matplotlib` extra). The hand-off transfers the existing triangle/line meshes, maps the
-orbit angles, vertical FOV and visible box, and clips to that box by default (`clip=False`
-keeps off-box geometry). Implicit surfaces are exported through their meshes; it cannot
-reproduce QtQuick3D lighting or depth sorting. A `QApplication` is required for widgets and
-Qt offscreen export;
+orbit angles, vertical FOV and visible box, draws axes through the origin with the z=0 grid
+plane/ticks/labels, and clips to that box by default (`clip=False` keeps off-box geometry).
+Implicit surfaces are exported through their meshes; it cannot reproduce QtQuick3D lighting
+or depth sorting. A `QApplication` is required for widgets and Qt offscreen export;
 `qmlmathplot_core.qtapp` and `qmlmathplot_core.offscreen` share the application lifecycle
 and paint-wait mechanics with QMLMathPlot.
 

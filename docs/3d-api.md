@@ -123,8 +123,9 @@ error as 2-D). `savefig` writes the image by suffix (Qt raster formats), or with
 `.svg`/`.pdf` work; needs the optional `matplotlib` extra). The hand-off transfers visible
 triangles and wireframes as `Poly3DCollection`/`Line3DCollection`, maps the camera orbit and
 vertical FOV (`focal_length = 1 / tan(fov / 2)`) and clipping-cube limits, clips geometry to
-the requested box by default (`clip=False` keeps off-box objects), and applies the style to
-panes/grid/ticks. It is intentionally approximate: mplot3d uses painter sorting rather than
+the requested box by default (`clip=False` keeps off-box objects), and draws QMP3D-style
+axes through the origin, the z=0 grid plane, ticks and labels with the scene style instead
+of mplot3d's box panes. It is intentionally approximate: mplot3d uses painter sorting rather than
 the QtQuick3D depth buffer, and cannot reproduce Qt lighting/projection/typography. Note
 that `clip=True` matches the clipping-cube view rather than a live Qt scene whose meshes
 extend beyond the visible axis range; pass `clip=False` for that case.

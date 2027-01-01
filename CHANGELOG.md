@@ -8,7 +8,8 @@
   meshes/wireframes as `Poly3DCollection`/`Line3DCollection`, map the camera orbit, vertical
   FOV and clipping-cube limits, and write SVG/PDF/PNG through matplotlib. This is explicitly
   an approximate second renderer (mplot3d painter sorting/projection/typography differ from
-  QtQuick3D); implicit 3-D surfaces export through their existing meshes.
+  QtQuick3D); implicit 3-D surfaces export through their existing meshes. The hand-off draws
+  axes through the origin and the z=0 grid plane instead of mplot3d box panes.
 - The 2-D Matplotlib hand-off now draws implicit curves as `contour` lines on a sampled
   grid (`implicit_grid`, default 240) instead of skipping them; explicit curves continue to
   use sampled polylines.

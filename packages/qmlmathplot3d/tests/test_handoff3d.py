@@ -22,6 +22,13 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _object_collections(axes) -> list[object]:
+    return [
+        collection for collection in axes.collections
+        if (collection.get_gid() or "").startswith(("qmp-mesh-", "qmp-wire-"))
+    ]
+
+
 def _plot() -> Plot3D:
     plot = Plot3D()
     plot.add_mesh(
@@ -71,20 +78,34 @@ def test_figure_maps_camera_limits_objects_and_style() -> None:
     assert axes.get_xlim() == pytest.approx((target.x() - extents.x(), target.x() + extents.x()))
     assert axes.get_ylim() == pytest.approx((target.y() - extents.y(), target.y() + extents.y()))
     assert axes.get_zlim() == pytest.approx((target.z() - extents.z(), target.z() + extents.z()))
-    assert len(axes.collections) == 1
-    assert type(axes.collections[0]).__name__ == "Poly3DCollection"
+    assert axes.axison is False
+    assert [type(c).__name__ for c in _object_collections(axes)] == ["Poly3DCollection"]
     assert axes.get_facecolor()[:3] == pytest.approx((0x10 / 255, 0x10 / 255, 0x10 / 255))
-    assert axes.xaxis._axinfo["grid"]["color"][:3] == pytest.approx(
-        (0xB0 / 255, 0xB0 / 255, 0xB0 / 255)
-    )
-    assert axes.xaxis.line.get_color() == "#202020"
+    assert not any(c.get_gid() == "qmp-grid" for c in axes.collections)
+    axis_collection = next(c for c in axes.collections if c.get_gid() == "qmp-axes")
+    assert axis_collection.get_color()[0][:3] == pytest.approx((0x20 / 255,) * 3)
+    assert {"x", "y", "z"} <= {text.get_text() for text in axes.texts}
 
     from qmlmathplot3d.mpl import figure_for
 
     transparent = figure_for(plot, transparent=True, clip=False)
     assert transparent.get_facecolor()[3] == pytest.approx(0.0)
-    assert transparent.axes[0].xaxis.pane.get_facecolor()[3] == pytest.approx(0.0)
-    assert len(transparent.axes[0].collections) == 1
+    assert transparent.axes[0].get_facecolor()[3] == pytest.approx(0.0)
+    assert transparent.axes[0].axison is False
+    assert len(_object_collections(transparent.axes[0])) == 1
+
+
+def test_origin_axes_and_z0_grid_are_drawn() -> None:
+    plot = Plot3D()
+    axes = plot.to_matplotlib(xlim=(-2.0, 2.0), ylim=(-2.0, 2.0), zlim=(-2.0, 2.0)).axes[0]
+    assert axes.axison is False
+    grid = next(c for c in axes.collections if c.get_gid() == "qmp-grid")
+    segments = getattr(grid, "_segments3d", [])
+    assert segments
+    assert all(point[2] == 0.0 for segment in segments for point in segment)
+    axes_lines = next(c for c in axes.collections if c.get_gid() == "qmp-axes")
+    assert len(getattr(axes_lines, "_segments3d", [])) == 3
+    assert {"x", "y", "z", "0"} <= {text.get_text() for text in axes.texts}
 
 
 def test_implicit_surface_and_wireframe_are_exported() -> None:
@@ -98,7 +119,7 @@ def test_implicit_surface_and_wireframe_are_exported() -> None:
     obj.set_wire_mesh(wireframe_mesh(mesh))
     obj.wireframeVisible = True
     axes = plot.to_matplotlib(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), zlim=(-1.5, 1.5)).axes[0]
-    names = [type(collection).__name__ for collection in axes.collections]
+    names = [type(collection).__name__ for collection in _object_collections(axes)]
     assert names == ["Poly3DCollection", "Line3DCollection"]
     assert axes.get_xlim() == pytest.approx((-1.5, 1.5))
 
@@ -114,12 +135,12 @@ def test_clipping_removes_geometry_outside_the_requested_box() -> None:
         ),
         color="#1f77b4",
     )
-    assert len(plot.to_matplotlib(
+    assert len(_object_collections(plot.to_matplotlib(
         xlim=(-1.0, 1.0), ylim=(-1.0, 1.0), zlim=(-1.0, 1.0), clip=True
-    ).axes[0].collections) == 0
-    assert len(plot.to_matplotlib(
+    ).axes[0])) == 0
+    assert len(_object_collections(plot.to_matplotlib(
         xlim=(-1.0, 1.0), ylim=(-1.0, 1.0), zlim=(-1.0, 1.0), clip=False
-    ).axes[0].collections) == 1
+    ).axes[0])) == 1
 
 
 def test_wireframe_only_object_is_clipped_to_the_requested_box() -> None:
@@ -129,8 +150,8 @@ def test_wireframe_only_object_is_clipped_to_the_requested_box() -> None:
     obj = plot.add_mesh(None, color="#1f77b4", wire_mesh=wire)
     obj.wireframeVisible = True
     box = {"xlim": (-1.0, 1.0), "ylim": (-1.0, 1.0), "zlim": (-1.0, 1.0)}
-    assert len(plot.to_matplotlib(clip=True, **box).axes[0].collections) == 0
-    assert len(plot.to_matplotlib(clip=False, **box).axes[0].collections) == 1
+    assert len(_object_collections(plot.to_matplotlib(clip=True, **box).axes[0])) == 0
+    assert len(_object_collections(plot.to_matplotlib(clip=False, **box).axes[0])) == 1
 
 
 def test_parameter_validation() -> None:
