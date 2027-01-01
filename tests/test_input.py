@@ -49,6 +49,18 @@ def _focus(plot: MathPlotWidget) -> QQuickWidget:
     return quick
 
 
+def _wait_until_changed(
+    plot: MathPlotWidget, before: tuple[float, ...], timeout_ms: int = 500
+) -> tuple[float, ...]:
+    """Wait until the animation advances the view without assuming a frame landed by then."""
+    for _ in range(max(1, timeout_ms // 10)):
+        QTest.qWait(10)
+        now = plot.view_bounds()
+        if now != before:
+            return now
+    return plot.view_bounds()
+
+
 def _wait_until_still(plot: MathPlotWidget, timeout_ms: int = 1500) -> tuple[float, ...]:
     """Wait until three consecutive samples report the same view (the animation ended).
 
@@ -309,10 +321,10 @@ def test_keyboard_and_pan_can_be_switched_off(app: QApplication) -> None:
 
     camera.animationDuration = 200
     camera.animate_pan(camera.input.keyPanStep * 600, 0, 100)
-    QTest.qWait(30)
-    assert plot.view_bounds()[0] < before[0], "animate_pan did not start"
-    QTest.qWait(250)
-    assert plot.view_bounds()[0] < before[0] - 1.0
+    after = _wait_until_changed(plot, before)
+    assert after[0] < before[0], "animate_pan did not start"
+    after = _wait_until_still(plot)
+    assert after[0] < before[0] - 1.0
     plot.hide()
 
 

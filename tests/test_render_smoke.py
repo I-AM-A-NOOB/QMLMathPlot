@@ -15,7 +15,7 @@ import math
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEventLoop, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQuick import QQuickItem, QQuickView
 
@@ -26,6 +26,27 @@ pytestmark = pytest.mark.gui
 WIDTH, HEIGHT = 900, 600
 BACKGROUND = (0xFF, 0xFF, 0xFF)  # the plot background (white: matplotlib's default)
 HOME = (-6.0, 6.0, -2.0, 2.0)    # the classic view: the pixel positions below assume it
+
+
+def _wait_frame(view: QQuickView, timeout_ms: int = 1000) -> None:
+    """Wait for rendered frames before grabbing.
+
+    Exposed is not enough on a loaded render thread: the first QQuickRhiItem frame or a
+    Canvas furniture repaint can still be queued. Two bounded frame swaps cover the first
+    resource upload plus the first draw without masking a missing render path (the grab
+    itself still times out).
+    """
+    for _ in range(2):
+        loop = QEventLoop()
+        done = loop.quit
+        view.frameSwapped.connect(done)
+        QTimer.singleShot(timeout_ms, loop.quit)
+        view.requestUpdate()
+        loop.exec()
+        try:
+            view.frameSwapped.disconnect(done)
+        except (RuntimeError, TypeError):
+            pass
 
 
 def _render_plot(app: QGuiApplication, expression: str | None = None,
@@ -86,6 +107,7 @@ def _render_plot(app: QGuiApplication, expression: str | None = None,
 
     for _ in range(20):
         app.processEvents()
+    _wait_frame(view)
     result = root.grabToImage()
     loop = QEventLoop()
     result.ready.connect(loop.quit)
@@ -93,6 +115,9 @@ def _render_plot(app: QGuiApplication, expression: str | None = None,
     loop.exec()
     image = result.image()
     view.hide()
+    view.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.processEvents()
     return image, plot
 
 

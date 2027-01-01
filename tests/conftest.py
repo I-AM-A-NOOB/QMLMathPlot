@@ -47,6 +47,28 @@ def _synchronous_bakes(monkeypatch):
     monkeypatch.setattr(Curve, "bake_async", False)
 
 
+@pytest.fixture(autouse=True)
+def _dispose_qt_objects():
+    """Release per-test Qt windows/models before the next test creates a view.
+
+    PySide wraps QML/Canvas/QObject graphs in reference cycles. Without collecting and
+    draining deferred deletes, a hidden window from an earlier test can be torn down while
+    the next test's event loop is rendering (observed under Qt 6.12.1 as late QML teardown
+    warnings and occasional missing first frames).
+    """
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    application = QCoreApplication.instance()
+    if application is None:
+        return
+    import gc
+
+    gc.collect()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.processEvents()
+
+
 @pytest.fixture(scope="session")
 def app() -> QApplication:
     application = QApplication.instance()
