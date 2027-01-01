@@ -15,7 +15,7 @@ This document is the layer contract for `qmlmathplot3d`. The design mirrors
 | Model | `camera`, `scene` | QtCore/QtGui | QtQuick3D, QML, SymPy |
 | View-model | `renderer`, `qtquick3d` | QtCore/QtGui/QtQuick3D | QML files, SymPy |
 | View | `view`, `qml/Plot3DView.qml` | QML/QtQuick3D | geometry maths, SymPy |
-| Launcher / export | `app`, `export`, `mpl` | QtWidgets/QtQuickWidgets (Qt path); matplotlib optional (hand-off) | expression parsing, SymPy |
+| Launcher / export | `app`, `export`, `mpl` | QtWidgets/QtQuickWidgets (Qt path); QtGui + optional matplotlib (hand-off) | expression parsing, SymPy |
 | Widget | `widget` | QtWidgets/QtQuickWidgets | expression parsing |
 | Host | `examples/qmlmathplot3d/explorer_qtquick.py` | SymPy + Qt | library internals |
 
@@ -122,9 +122,12 @@ error as 2-D). `savefig` writes the image by suffix (Qt raster formats), or with
 `backend="matplotlib"` writes the approximate mplot3d hand-off (vector formats such as
 `.svg`/`.pdf` work; needs the optional `matplotlib` extra). The hand-off transfers visible
 triangles and wireframes as `Poly3DCollection`/`Line3DCollection`, maps the camera orbit and
-clipping-cube limits, clips geometry to the requested box by default, and applies the style
-to panes/grid/ticks. It is intentionally approximate: mplot3d uses painter sorting rather
-than the QtQuick3D depth buffer, and cannot reproduce Qt lighting/projection/typography.
+vertical FOV (`focal_length = 1 / tan(fov / 2)`) and clipping-cube limits, clips geometry to
+the requested box by default (`clip=False` keeps off-box objects), and applies the style to
+panes/grid/ticks. It is intentionally approximate: mplot3d uses painter sorting rather than
+the QtQuick3D depth buffer, and cannot reproduce Qt lighting/projection/typography. Note
+that `clip=True` matches the clipping-cube view rather than a live Qt scene whose meshes
+extend beyond the visible axis range; pass `clip=False` for that case.
 Implicit 3-D surfaces need no separate path: they arrive at `Plot3D` as triangle meshes
 (for example from `implicit_surface`) and are exported like any other mesh.
 The shared `QApplication` / paint-wait mechanics live in `qmlmathplot_core.qtapp` and

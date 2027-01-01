@@ -584,9 +584,11 @@ GGB's 3D view classifies quadratic objects before choosing a plotter:
   (verified), including `transparent=True` (alpha 0). `backend="matplotlib"` uses the
   optional `mpl.py` hand-off: visible `SurfaceMesh`/`LineMesh` geometry becomes
   `Poly3DCollection`/`Line3DCollection`, clipped to the camera/requested box by default,
-  with camera orbit/limits/style mapped to mplot3d; it is approximate (painter sorting,
-  no Qt lighting/projection) and lazy-imports matplotlib. Implicit 3-D surfaces are already
-  meshes and need no special branch.
+  with camera orbit/vertical FOV/limits/style mapped to mplot3d (`focal_length =
+  1 / tan(fov / 2)`); it is approximate (painter sorting, no Qt lighting) and lazy-imports
+  matplotlib. `clip=True` matches the clipping-cube view; `clip=False` matches a live Qt
+  scene whose meshes extend beyond the box. Implicit 3-D surfaces are already meshes and
+  need no special branch.
 - `qmlmathplot_core.qtapp.ensure_app/launch_window/require_widget_app` unify the
   `QApplication` lifecycle across both packages. Export still refuses a bare
   `QGuiApplication` before constructing a QWidget (Qt would abort).

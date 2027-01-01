@@ -8,12 +8,13 @@ matplotlib in before the Qt Quick tests.
 from __future__ import annotations
 
 import importlib.util
+import math
 import subprocess
 import sys
 
 import pytest
 
-from qmlmathplot3d import Plot3D, implicit_surface, regular_surface, wireframe_mesh
+from qmlmathplot3d import LineMesh, Plot3D, implicit_surface, regular_surface, wireframe_mesh
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("matplotlib") is None,
@@ -57,12 +58,14 @@ def test_figure_maps_camera_limits_objects_and_style() -> None:
     plot.axis_color = "#202020"
     plot.camera.set_viewport(800.0, 600.0)
     plot.camera.set_view(40.0, 25.0, 7.0, 0.5, -0.25, 0.75)
+    plot.camera.fov = 60.0
     figure = plot.to_matplotlib()
     assert len(figure.axes) == 1
     axes = figure.axes[0]
     assert axes.name == "3d"
     assert axes.elev == pytest.approx(25.0)
     assert axes.azim == pytest.approx(40.0 - 90.0)
+    assert axes._focal_length == pytest.approx(1.0 / math.tan(math.radians(30.0)))
     extents = plot.camera.axis_extents
     target = plot.camera.target
     assert axes.get_xlim() == pytest.approx((target.x() - extents.x(), target.x() + extents.x()))
@@ -119,6 +122,17 @@ def test_clipping_removes_geometry_outside_the_requested_box() -> None:
     ).axes[0].collections) == 1
 
 
+def test_wireframe_only_object_is_clipped_to_the_requested_box() -> None:
+    plot = Plot3D()
+    wire = LineMesh(((2.0, 2.0, 0.0), (3.0, 3.0, 0.0)), (0, 1),
+                    (2.0, 2.0, 0.0), (3.0, 3.0, 0.0))
+    obj = plot.add_mesh(None, color="#1f77b4", wire_mesh=wire)
+    obj.wireframeVisible = True
+    box = {"xlim": (-1.0, 1.0), "ylim": (-1.0, 1.0), "zlim": (-1.0, 1.0)}
+    assert len(plot.to_matplotlib(clip=True, **box).axes[0].collections) == 0
+    assert len(plot.to_matplotlib(clip=False, **box).axes[0].collections) == 1
+
+
 def test_parameter_validation() -> None:
     plot = _plot()
     with pytest.raises(ValueError, match="xlim"):
@@ -145,3 +159,13 @@ def test_savefig_matplotlib_backend_writes_vector_and_raster_output(tmp_path) ->
     png = tmp_path / "scene.png"
     plot.savefig(str(png), backend="matplotlib", width=400, height=300, dpi=100)
     assert png.stat().st_size > 0
+    from matplotlib.image import imread
+
+    assert imread(str(png)).shape[:2] == (300, 400)
+
+    transparent = tmp_path / "transparent.png"
+    plot.savefig(str(transparent), backend="matplotlib", width=200, height=150, transparent=True)
+    rgba = imread(str(transparent))
+    assert rgba.shape[:2] == (150, 200)
+    assert rgba.shape[2] == 4
+    assert float(rgba[0, 0, 3]) == 0.0

@@ -5,9 +5,9 @@
 ### Added
 - `qmlmathplot3d` has an optional Matplotlib hand-off: `Plot3D.to_matplotlib()` and
   `savefig(path, backend="matplotlib")` (with the `matplotlib` extra) transfer visible
-  meshes/wireframes as `Poly3DCollection`/`Line3DCollection`, map the camera orbit and
-  clipping-cube limits, and write SVG/PDF/PNG through matplotlib. This is explicitly an
-  approximate second renderer (mplot3d painter sorting/projection/typography differ from
+  meshes/wireframes as `Poly3DCollection`/`Line3DCollection`, map the camera orbit, vertical
+  FOV and clipping-cube limits, and write SVG/PDF/PNG through matplotlib. This is explicitly
+  an approximate second renderer (mplot3d painter sorting/projection/typography differ from
   QtQuick3D); implicit 3-D surfaces export through their existing meshes.
 - The 2-D Matplotlib hand-off now draws implicit curves as `contour` lines on a sampled
   grid (`implicit_grid`, default 240) instead of skipping them; explicit curves continue to

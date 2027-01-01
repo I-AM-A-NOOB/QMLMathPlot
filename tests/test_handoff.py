@@ -162,6 +162,16 @@ def test_savefig_matplotlib_backend_writes_vector_output(tmp_path) -> None:
     assert png.stat().st_size > 0
 
 
+def test_implicit_curves_save_through_the_matplotlib_backend(tmp_path) -> None:
+    plot = Plot()
+    plot.add_curve("x**2 + y**2 - 1", label="circle")
+    svg = tmp_path / "circle.svg"
+    plot.savefig(
+        str(svg), backend="matplotlib", xlim=(-2, 2), ylim=(-2, 2), implicit_grid=60
+    )
+    assert svg.exists() and "<svg" in svg.read_text(encoding="utf-8")
+
+
 def test_savefig_validates_the_backend(tmp_path) -> None:
     plot = _plot()
     with pytest.raises(ValueError, match="backend"):

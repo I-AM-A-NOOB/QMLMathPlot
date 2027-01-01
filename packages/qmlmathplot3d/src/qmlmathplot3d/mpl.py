@@ -280,6 +280,11 @@ def figure_for(
     ))
     # Our z-up orbit: yaw 0 looks along -y, while mplot3d's azim 0 looks from +x.
     axes.view_init(elev=plot.camera.pitch, azim=plot.camera.yaw - 90.0)
+    # Match the camera's vertical FOV; mplot3d expects focal_length = 1 / tan(FOV / 2).
+    axes.set_proj_type(
+        "persp",
+        focal_length=1.0 / math.tan(math.radians(plot.camera.fov) * 0.5),
+    )
     _style_axes(axes, plot, transparent)
 
     lo = (x_range[0], y_range[0], z_range[0])
